@@ -1,0 +1,10 @@
+---
+batch_connect:
+  template: "basic"
+script:
+  # Slurm-specific resource flags. The art server is tiny; adjust to taste.
+  native:
+    - "--nodes=1"
+    - "--ntasks=1"
+    - "--cpus-per-task=1"
+    - "--mem=2G"
