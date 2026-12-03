@@ -1,0 +1,54 @@
+---
+# Set this to the cluster id from /etc/ood/config/clusters.d/<id>.yml
+cluster: "cluster_name"
+
+form:
+  - bc_queue
+  - bc_num_hours
+  - scope
+  - window_hours
+  - refresh_seconds
+  - python_module
+
+attributes:
+  bc_num_hours:
+    value: 2
+    min: 1
+    max: 12
+    help: How long to keep the art server running.
+
+  scope:
+    widget: select
+    label: What to draw
+    options:
+      - ["The whole cluster", "cluster"]
+      - ["Just my jobs", "me"]
+    help: |
+      Whole-cluster mode needs sacct/squeue to show other users' jobs. If your
+      site sets PrivateData in slurm.conf, pick "Just my jobs".
+
+  window_hours:
+    widget: select
+    label: History window
+    options:
+      - ["Last 24 hours", "24"]
+      - ["Last 7 days", "168"]
+      - ["Last 30 days", "720"]
+    help: How far back sacct looks for the outer rings and the efficiency numbers.
+
+  refresh_seconds:
+    widget: number_field
+    label: Refresh (seconds)
+    value: 30
+    min: 15
+    max: 600
+    step: 5
+    help: How often the server polls Slurm. Be kind to slurmctld.
+
+  python_module:
+    widget: text_field
+    label: Python module (optional)
+    value: ""
+    help: |
+      Leave blank if python3 is on the PATH of compute nodes. Otherwise name a
+      module to load, e.g. "python/3.11". Only the standard library is used.
