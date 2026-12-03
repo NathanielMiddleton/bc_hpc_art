@@ -1,0 +1,11 @@
+---
+name: HPC Art
+category: Interactive Apps
+subcategory: Visualization
+role: batch_connect
+description: |
+  Generative art driven by live Slurm utilization. Each partition is an island of
+  nodes that breathe with their load, running jobs drift as organisms sized by
+  cores × hours, pending work hangs as a haze, and the outer rings record the
+  last day (or week) of history, roughened by inefficiency and flecked by failures.
+  Press R for the real numbers behind the picture.
