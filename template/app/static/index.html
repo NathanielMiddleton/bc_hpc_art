@@ -1,0 +1,1330 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>HPC Art</title>
+<style>
+  :root {
+    color-scheme: light dark;
+    --bg: #efece4; --ink: #22242e; --muted: #6a6d7e; --panel: rgba(255,255,255,.76);
+    --allocated: #d97b36; --mixed: #6c9a5a; --idle: #7f9fc5; --drain: #b35b70; --down: #7d4a5c; --other: #9a9aa6;
+    --pending: #7f7a93; --ring: #8e92a6; --fail: #c6473c;
+    --hue0: #d97b36; --hue1: #6c9a5a; --hue2: #5e86c0; --hue3: #b56aa3; --hue4: #c7a23a; --hue5: #4f9d9a;
+    box-sizing: border-box;
+    padding-top: env(safe-area-inset-top, 0px); padding-bottom: env(safe-area-inset-bottom, 0px);
+  }
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) {
+      --bg: #141826; --ink: #e8e4da; --muted: #8d90a3; --panel: rgba(20,24,38,.82);
+      --allocated: #e9a060; --mixed: #9bc08c; --idle: #4f6f9c; --drain: #b76a7c; --down: #6d4556; --other: #6e7184;
+      --pending: #c6c2d6; --ring: #7f85a0; --fail: #e2695e;
+      --hue0: #e9a060; --hue1: #9bc08c; --hue2: #7aa0d8; --hue3: #c98bbd; --hue4: #dcc06a; --hue5: #74bdb9;
+    }
+  }
+  :root[data-theme="dark"] {
+    --bg: #141826; --ink: #e8e4da; --muted: #8d90a3; --panel: rgba(20,24,38,.82);
+    --allocated: #e9a060; --mixed: #9bc08c; --idle: #4f6f9c; --drain: #b76a7c; --down: #6d4556; --other: #6e7184;
+    --pending: #c6c2d6; --ring: #7f85a0; --fail: #e2695e;
+    --hue0: #e9a060; --hue1: #9bc08c; --hue2: #7aa0d8; --hue3: #c98bbd; --hue4: #dcc06a; --hue5: #74bdb9;
+  }
+  :root[data-palette="rainbow"][data-theme="dark"] { --bg: #0f1020; }
+  @media (prefers-color-scheme: dark) { :root[data-palette="rainbow"]:not([data-theme="light"]) { --bg: #0f1020; } }
+  :root[data-palette="rainbow"][data-theme="light"] { --bg: #f6f3ee; }
+  @media (prefers-color-scheme: light) { :root[data-palette="rainbow"]:not([data-theme="dark"]) { --bg: #f6f3ee; } }
+  html, body { height: 100%; margin: 0; }
+  body {
+    background: var(--bg); color: var(--ink); overflow: hidden;
+    font-family: "Iowan Old Style", "Palatino Linotype", "Book Antiqua", Palatino, Georgia, serif;
+    font-size: 15px; line-height: 1.45;
+  }
+  canvas { display: block; width: 100%; height: 100%; touch-action: none; cursor: grab; }
+  canvas.dragging { cursor: grabbing; }
+  #top { position: fixed; left: 20px; right: 20px; top: calc(16px + env(safe-area-inset-top, 0px)); display: flex; justify-content: space-between; gap: 12px; flex-wrap: wrap; align-items: flex-start; pointer-events: none; }
+  #tabs, #controls { display: flex; gap: 6px; flex-wrap: wrap; pointer-events: auto; }
+  button, select {
+    font: inherit; font-size: 14px; color: var(--ink); background: var(--panel);
+    border: 1px solid color-mix(in srgb, var(--ink) 18%, transparent); border-radius: 6px; padding: 5px 11px; cursor: pointer; backdrop-filter: blur(6px);
+  }
+  button:focus-visible, select:focus-visible { outline: 2px solid var(--allocated); outline-offset: 2px; }
+  #tabs button[aria-selected="true"] { background: var(--ink); color: var(--bg); border-color: var(--ink); }
+  #corgibtn { padding: 3px 7px; line-height: 0; }
+  #dims { position: fixed; left: 50%; transform: translateX(-50%); top: calc(58px + env(safe-area-inset-top, 0px)); display: flex; gap: 6px; align-items: center; flex-wrap: wrap; justify-content: center; max-width: calc(100vw - 40px); }
+  #dims[hidden] { display: none; }
+  #dims span { color: var(--muted); font-size: 14px; margin-right: 4px; }
+  #dims button[aria-pressed="true"] { background: var(--ink); color: var(--bg); border-color: var(--ink); }
+  @media (max-width: 700px) { #dims { top: calc(104px + env(safe-area-inset-top, 0px)); } }
+  #corgibtn svg { display: block; transition: transform .25s; }
+  #corgibtn:hover svg { transform: rotate(-12deg) scale(1.12); }
+  #caption { position: fixed; left: 24px; bottom: calc(22px + env(safe-area-inset-bottom, 0px)); max-width: 50ch; pointer-events: none; }
+  #caption h1 { font-size: 22px; font-weight: 400; margin: 0 0 2px; }
+  #caption p { margin: 0; color: var(--muted); font-size: 14px; }
+  #caption em { color: var(--ink); font-style: normal; }
+  #panel {
+    position: fixed; right: 20px; top: calc(62px + env(safe-area-inset-top, 0px)); width: min(340px, calc(100vw - 40px));
+    max-height: calc(100vh - 120px); overflow: auto; background: var(--panel); backdrop-filter: blur(10px);
+    border: 1px solid color-mix(in srgb, var(--ink) 14%, transparent); border-radius: 8px; padding: 16px 18px; display: none;
+  }
+  #panel.open { display: block; }
+  #panel h2 { font-size: 15px; font-weight: 600; margin: 14px 0 6px; }
+  #panel h2:first-child { margin-top: 0; }
+  #panel table { width: 100%; border-collapse: collapse; font-size: 14px; }
+  #panel td { padding: 2px 0; vertical-align: top; }
+  #panel td:last-child { text-align: right; font-variant-numeric: tabular-nums; }
+  #panel label { display: flex; justify-content: space-between; align-items: center; gap: 10px; font-size: 14px; margin: 4px 0; }
+  .sw { display: inline-block; width: 10px; height: 10px; border-radius: 50%; margin-right: 7px; vertical-align: baseline; }
+  .how { color: var(--muted); font-size: 13px; margin: 4px 0 0; }
+  #panel details { border-top: 1px solid color-mix(in srgb, var(--ink) 10%, transparent); padding: 6px 0; }
+  #panel summary { cursor: pointer; font-size: 14px; }
+  #panel details p { font-size: 13px; margin: 6px 0; }
+  #panel pre { font: 12px/1.45 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; white-space: pre-wrap; word-break: break-all; background: color-mix(in srgb, var(--ink) 7%, transparent); border-radius: 5px; padding: 6px 8px; margin: 4px 0; }
+  #panel .formula { font-style: italic; }
+  #panel tr[data-m] td:first-child { cursor: pointer; text-decoration: underline dotted color-mix(in srgb, var(--ink) 35%, transparent); text-underline-offset: 3px; }
+  #panel .ran { font-size: 12px; color: var(--muted); margin: 2px 0 8px; }
+  #panel .ok { color: var(--mixed); } #panel .bad { color: var(--fail); }
+  #tip {
+    position: fixed; pointer-events: none; display: none; background: var(--panel); border-radius: 6px;
+    padding: 6px 9px; font-size: 13px; border: 1px solid color-mix(in srgb, var(--ink) 14%, transparent); max-width: min(60vw, 420px);
+  }
+  #tabs button[hidden] { display: none; }
+  #toast { position: fixed; left: 50%; top: calc(70px + env(safe-area-inset-top, 0px)); transform: translateX(-50%); background: var(--panel); border: 1px solid color-mix(in srgb, var(--ink) 14%, transparent); border-radius: 8px; padding: 8px 14px; font-size: 15px; opacity: 0; transition: opacity .4s; pointer-events: none; backdrop-filter: blur(8px); }
+  #toast.show { opacity: 1; }
+  body.icon #caption, body.icon #top, body.icon #panel { display: none; }
+  @media (max-width: 700px) { #caption { max-width: calc(100vw - 48px); } #caption h1 { font-size: 18px; } button, select { padding: 5px 8px; font-size: 13px; } #panel { top: calc(110px + env(safe-area-inset-top, 0px)); } }
+</style>
+</head>
+<body>
+<canvas id="c" aria-label="Generative art driven by cluster utilization"></canvas>
+
+<div id="top">
+  <nav id="tabs" role="tablist" aria-label="Views">
+    <button role="tab" data-view="islands">Islands</button>
+    <button role="tab" data-view="planets">Planets</button>
+    <button role="tab" data-view="tide">Tide</button>
+    <button role="tab" data-view="accounts">Accounts</button>
+    <button role="tab" data-view="queue">Queue</button>
+    <button role="tab" data-view="aquarium">Aquarium</button>
+    <button role="tab" data-view="waits">Waits</button>
+    <button role="tab" data-view="cortex">Cortex</button>
+    <button role="tab" data-view="kennel" id="kenneltab" hidden>Kennel</button>
+  </nav>
+  <div id="controls">
+    <button id="theme" title="Cycle theme (T)">Theme: System</button>
+    <button id="palette" title="Cycle palette (P)">Dusk</button>
+    <button id="reset">Reset view (0)</button>
+    <button id="numbers" aria-pressed="false">Show numbers (R)</button>
+    <button id="full">Fullscreen (F)</button>
+    <button id="corgibtn" title="Open the Kennel" aria-label="Open the Kennel">
+      <svg viewBox="0 0 32 32" width="22" height="22" aria-hidden="true">
+        <path d="M7 15 L4 3 L13 10 Z" fill="#d9985a"/><path d="M7.5 13 L5.8 6 L11 10.2 Z" fill="#e8a0a8"/>
+        <path d="M25 15 L28 3 L19 10 Z" fill="#d9985a"/><path d="M24.5 13 L26.2 6 L21 10.2 Z" fill="#e8a0a8"/>
+        <circle cx="16" cy="18" r="10" fill="#d9985a"/>
+        <ellipse cx="16" cy="20" rx="4" ry="8.5" fill="#f7efe3"/>
+        <ellipse cx="16" cy="22.5" rx="6.5" ry="4.5" fill="#f7efe3"/>
+        <circle cx="12" cy="16.5" r="1.4" fill="#2a2420"/><circle cx="20" cy="16.5" r="1.4" fill="#2a2420"/>
+        <ellipse cx="16" cy="21" rx="2" ry="1.5" fill="#2a2420"/>
+        <path d="M13.5 24 Q16 26 18.5 24" stroke="#2a2420" stroke-width="1" fill="none" stroke-linecap="round"/>
+      </svg>
+    </button>
+  </div>
+</div>
+
+<div id="dims" role="group" aria-label="Group waits by" hidden>
+  <span>Wait by</span>
+  <button data-dim="partition">Partition</button>
+  <button data-dim="cores">Cores</button>
+  <button data-dim="gpus">GPUs</button>
+  <button data-dim="gputype">GPU type</button>
+  <button data-dim="user">User</button>
+  <button data-dim="hour">Hour submitted</button>
+</div>
+
+<div id="caption">
+  <h1 id="title">Reading the cluster…</h1>
+  <p id="sub"></p>
+  <p id="hint"></p>
+</div>
+
+<aside id="panel" aria-label="Settings, legend and current numbers">
+  <h2>Arrange</h2>
+  <label>View <select id="viewsel"><option value="islands">Islands</option><option value="planets">Planets</option><option value="tide">Tide</option><option value="accounts">Accounts</option><option value="queue">Queue</option><option value="aquarium">Aquarium</option><option value="waits">Waits</option><option value="cortex">Cortex</option><option value="kennel" id="kennelopt" hidden>Kennel</option></select></label>
+  <label>Group nodes by <select id="groupsel"><option value="hardware">Hardware class</option><option value="prefix">Name prefix</option><option value="none">Nothing</option></select></label>
+  <label>Theme <select id="themesel"><option value="">System</option><option value="light">Light</option><option value="dark">Dark</option></select></label>
+  <label>Palette <select id="palsel"><option value="dusk">Dusk</option><option value="rainbow">Rainbow</option></select></label>
+  <p class="how">Nodes can sit in several partitions, so they are grouped by what they are, not where they are scheduled. Partition membership shows on hover and in the queue view.</p>
+  <h2>Right now</h2>
+  <table id="now"></table>
+  <h2>Partitions</h2>
+  <table id="parts"></table>
+  <h2 id="winhead">Last 24 hours</h2>
+  <table id="win"></table>
+  <h2>Busiest accounts</h2>
+  <table id="acct"></table>
+  <h2>How to read it</h2>
+  <div id="legend"></div>
+  <h2>Show the work</h2>
+  <p class="how">Every number above is derived from Slurm output with the logic below. Click a number’s name to jump to its method. Commands shown are the ones this snapshot actually ran; the “check it yourself” lines can be pasted into a login shell.</p>
+  <div id="methods"></div>
+  <h2>Commands run for this snapshot</h2>
+  <div id="ran"></div>
+</aside>
+<div id="tip"></div>
+<div id="toast" role="status"></div>
+
+<script>
+(() => {
+"use strict";
+const canvas = document.getElementById("c"), ctx = canvas.getContext("2d");
+const reduced = matchMedia("(prefers-reduced-motion: reduce)").matches;
+const iconMode = location.hash === "#icon";
+if (iconMode) document.body.classList.add("icon");
+const VIEWS = ["islands", "planets", "tide", "accounts", "queue", "aquarium", "waits", "cortex", "kennel"];
+const DIMS = ["partition", "cores", "gpus", "gputype", "user", "hour"];
+const openViews = () => VIEWS.filter(v => v !== "kennel" || cfg.kennel);
+
+// ------------------------------------------------------------ settings (persisted per browser)
+const cfg = { view: "islands", group: "hardware", theme: "", palette: "dusk", kennel: false, waitDim: "partition" };
+// Settings live only for this browser tab (sessionStorage), so every new session starts fresh.
+try { Object.assign(cfg, JSON.parse(sessionStorage.getItem("hpcart.cfg") || "{}")); } catch (e) {}
+cfg.kennel = false;   // the Kennel has to be found again each time
+if (!DIMS.includes(cfg.waitDim)) cfg.waitDim = "partition";
+if (!VIEWS.includes(cfg.view) || (cfg.view === "kennel" && !cfg.kennel)) cfg.view = "islands";
+function save() { try { const { kennel, ...rest } = cfg; sessionStorage.setItem("hpcart.cfg", JSON.stringify(rest)); } catch (e) {} }
+let typed = "";
+
+// ------------------------------------------------------------ colour
+const css = (n) => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
+let C = {}, dark = true;
+function readTheme() {
+  C = {}; for (const k of ["bg","ink","muted","allocated","mixed","idle","drain","down","other","pending","ring","fail","hue0","hue1","hue2","hue3","hue4","hue5"]) C[k] = css("--" + k);
+  const n = parseInt(C.bg.replace("#", ""), 16); dark = (0.299 * ((n >> 16) & 255) + 0.587 * ((n >> 8) & 255) + 0.114 * (n & 255)) < 128;
+}
+function applyTheme() {
+  const root = document.documentElement;
+  if (cfg.theme) root.dataset.theme = cfg.theme; else delete root.dataset.theme;
+  root.dataset.palette = cfg.palette;
+  readTheme(); renderChrome(); if (snap) { renderPanel(); layout(); }
+}
+matchMedia("(prefers-color-scheme: dark)").addEventListener("change", applyTheme);
+
+function hash(s) { let h = 2166136261; for (const ch of String(s)) h = Math.imul(h ^ ch.charCodeAt(0), 16777619) >>> 0; return h; }
+const unit = (h) => (h % 100003) / 100003;
+function hsl(h, s, l) { // -> hex
+  s /= 100; l /= 100; const k = (n) => (n + h / 30) % 12, a = s * Math.min(l, 1 - l);
+  const f = (n) => Math.round(255 * (l - a * Math.max(-1, Math.min(k(n) - 3, 9 - k(n), 1))));
+  return "#" + [f(0), f(8), f(4)].map(v => v.toString(16).padStart(2, "0")).join("");
+}
+function rgba(hex, a) { const h = hex.replace("#", ""); const n = parseInt(h.length === 3 ? h.split("").map(x => x + x).join("") : h, 16); return `rgba(${(n >> 16) & 255},${(n >> 8) & 255},${n & 255},${a})`; }
+const spectrum = (u) => hsl(((1 - u) * 280 + 360) % 360, 85, dark ? 62 : 48);   // 0 = violet … 1 = red
+const palettes = {
+  dusk: {
+    node: (n) => C[n.state] || C.other,
+    acct: (a) => C["hue" + (hash(a || "") % 6)],
+    ring: () => C.ring, pending: () => C.pending, fail: () => C.fail,
+    legend: () => `
+      <p class="how"><span class="sw" style="background:${C.allocated}"></span>Each dot is a node. Full amber means every core is allocated; <span class="sw" style="background:${C.mixed}"></span>green is partly used; <span class="sw" style="background:${C.idle}"></span>blue is idle; <span class="sw" style="background:${C.drain}"></span>rose is drained or down. Dots breathe at the speed of their load and flash when their state changes.</p>
+      <p class="how">Running jobs are coloured by account; the same account keeps its colour in every view.</p>`,
+  },
+  rainbow: {
+    node: (n) => (n.state === "down" || n.state === "drain") ? C.other : spectrum(n.cpus_total ? n.cpus_alloc / n.cpus_total : 0),
+    acct: (a) => hsl(hash(a || "") % 360, 85, dark ? 66 : 50),
+    ring: (r) => hsl(new Date(r.t * 1000).getHours() / 24 * 360, 80, dark ? 62 : 55),
+    pending: () => C.ink, fail: () => C.ink,
+    legend: () => `
+      <p class="how"><span style="display:inline-block;width:60px;height:10px;border-radius:5px;vertical-align:baseline;margin-right:7px;background:linear-gradient(90deg,${spectrum(0)},${spectrum(.25)},${spectrum(.5)},${spectrum(.75)},${spectrum(1)})"></span>Each node runs the spectrum with its load: violet is idle, red has every core allocated; <span class="sw" style="background:${C.other}"></span>grey is drained or down.</p>
+      <p class="how">Accounts take hues from around the wheel. History rings take the hue of their hour of day, so one day is one turn of the spectrum.</p>`,
+  },
+};
+const PAL = () => palettes[cfg.palette] || palettes.dusk;
+
+// ------------------------------------------------------------ state
+const cam = { x: 0, y: 0, s: 1, tx: 0, ty: 0, ts: 1 };
+const ents = { nodes: new Map(), jobs: new Map() };
+let snap = null, L = null, demo = false, focus = null;
+const REFRESH_MS = 30000;
+const nowMs = () => performance.now();
+function fmtDur(s) { if (s == null) return "—"; if (s < 90) return Math.round(s) + " s"; if (s < 5400) return Math.round(s / 60) + " min"; if (s < 172800) return (s / 3600).toFixed(1) + " h"; return (s / 86400).toFixed(1) + " d"; }
+const pct = (x) => x == null ? "—" : Math.round(x * 100) + "%";
+const num = (x) => x == null ? "—" : Math.round(x).toLocaleString();
+const lerp = (a, b, k) => a + (b - a) * k;
+const font = () => getComputedStyle(document.body).fontFamily;
+const fmtHour = (ts) => new Date(ts * 1000).toLocaleTimeString([], { hour: "numeric" });
+const fmtDay = (ts) => new Date(ts * 1000).toLocaleDateString([], { weekday: "short", day: "numeric" });
+
+// ------------------------------------------------------------ data
+async function load() {
+  try {
+    const r = await fetch("api/snapshot", { cache: "no-store" });
+    if (!r.ok) throw new Error(r.status);
+    snap = await r.json(); demo = !!snap.mock;
+  } catch (e) { snap = mockSnapshot(); demo = true; }
+  ingest(); layout(); renderPanel(); renderCaption();
+}
+
+function ingest() {
+  const t = nowMs(), seen = new Set();
+  for (const n of snap.nodes) {
+    seen.add(n.name);
+    let e = ents.nodes.get(n.name);
+    if (!e) { e = { name: n.name, x: 0, y: 0, tx: 0, ty: 0, fresh: true, changedAt: -1e9, phase: unit(hash(n.name)) * 6.28 }; ents.nodes.set(n.name, e); }
+    else if (e.state !== n.state) { e.changedAt = t; }
+    Object.assign(e, { state: n.state, partitions: n.partitions, cpus_total: n.cpus_total, cpus_alloc: n.cpus_alloc, load: n.load, mem_mb: n.mem_mb, gpus: n.gpus, moons: [] });
+  }
+  for (const k of ents.nodes.keys()) if (!seen.has(k)) ents.nodes.delete(k);
+  const jobsSeen = new Set();
+  for (const j of snap.jobs_running) {
+    jobsSeen.add(j.id);
+    let e = ents.jobs.get(j.id);
+    if (!e) { const h = hash(j.id); e = { id: j.id, born: t, died: null, ang: unit(h) * 6.28, radf: unit(h >> 3), dir: (h & 1) ? 1 : -1, seed: unit(h >> 7), spawn: !!L }; ents.jobs.set(j.id, e); }
+    else if (e.died) { e.died = null; e.born = t; }
+    Object.assign(e, { user: j.user, account: j.account, partition: j.partition, cpus: j.cpus, nnodes: j.nodes || 1, gpus: j.gpus, elapsed_s: j.elapsed_s, start_ts: j.start_ts, nodelist: j.nodelist || [] });
+    e.mass = Math.max(e.cpus, 1) * Math.max(e.elapsed_s, 60) / 3600;
+  }
+  for (const [id, e] of ents.jobs) if (!jobsSeen.has(id) && !e.died) e.died = t;
+  for (const [id, e] of ents.jobs) if (e.died && t - e.died > 6000) ents.jobs.delete(id);
+  for (const e of ents.jobs.values()) {
+    if (e.died) continue;
+    const per = Math.max(e.cpus / Math.max(e.nnodes, e.nodelist.length, 1), 0.5);
+    for (const nm of e.nodelist) { const n = ents.nodes.get(nm); if (n) n.moons.push({ job: e, cpus: per, seed: unit(hash(e.id + "@" + nm)) }); }
+  }
+}
+
+// ------------------------------------------------------------ layout
+let W = 0, H = 0, dpr = 1;
+function resize() { dpr = Math.min(devicePixelRatio || 1, 2); W = canvas.clientWidth; H = canvas.clientHeight; canvas.width = W * dpr; canvas.height = H * dpr; layout(); }
+addEventListener("resize", resize);
+
+function groupKey(n) {
+  if (cfg.group === "none") return "all nodes";
+  if (cfg.group === "prefix") return (n.name.match(/^[A-Za-z_]+/) || [n.name])[0];
+  const mem = n.mem_mb ? Math.round(n.mem_mb / 1024) + " GB" : "";
+  return `${n.cpus_total} cores${mem ? ", " + mem : ""}${n.gpus ? ", " + n.gpus + " GPU" : ""}`;
+}
+
+function packCircles(items, gap) {   // items have r; sets x,y centred on bounding circle; returns extent
+  const placed = [];
+  for (const p of items) {
+    if (!placed.length) { p.x = 0; p.y = 0; placed.push(p); continue; }
+    let best = null;
+    for (let d = 0; d < 200 && !best; d += 0.4) for (let a = 0; a < 6.283; a += 0.17) {
+      const x = Math.cos(a + d) * d, y = Math.sin(a + d) * d;
+      if (placed.every(q => Math.hypot(q.x - x, q.y - y) >= q.r + p.r + gap)) { best = { x, y }; break; }
+    }
+    Object.assign(p, best || { x: 0, y: 0 }); placed.push(p);
+  }
+  let cx = 0, cy = 0;
+  for (let it = 0; it < 60; it++) {
+    let far = placed[0], fd = -1;
+    for (const p of placed) { const d = Math.hypot(p.x - cx, p.y - cy) + p.r; if (d > fd) { fd = d; far = p; } }
+    const d = Math.hypot(far.x - cx, far.y - cy) || 1; cx += (far.x - cx) / d * fd * 0.05; cy += (far.y - cy) / d * fd * 0.05;
+  }
+  for (const p of placed) { p.x -= cx; p.y -= cy; }
+  return Math.max(...placed.map(p => Math.hypot(p.x, p.y) + p.r), 1);
+}
+
+function layout() {
+  if (!snap || !W) return;
+  const R = Math.min(W, H) * 0.47, ringBand = Math.min(90, R * 0.22);
+  const Rring = R, Rorbit = R - ringBand - 6, planets = cfg.view === "planets";
+  const Rfield = planets ? Rorbit * 0.92 : Rorbit * 0.62;
+
+  // islands
+  const groups = new Map();
+  for (const n of ents.nodes.values()) { const k = groupKey(n); (groups.get(k) || groups.set(k, []).get(k)).push(n); }
+  const parts = [...groups.entries()].map(([name, nodes]) => ({ name, nodes, r: Math.sqrt(nodes.length) })).sort((a, b) => b.nodes.length - a.nodes.length || a.name.localeCompare(b.name));
+  const extent = packCircles(parts, planets ? 2.4 : 1.8);
+  const k = Rfield / extent, golden = Math.PI * (3 - Math.sqrt(5));
+  const maxCpus = Math.max(...[...ents.nodes.values()].map(n => n.cpus_total), 1);
+  for (const p of parts) {
+    const others = parts.filter(q => q !== p); let dx = 0, dy = 1;
+    if (others.length) { dx = p.x - others.reduce((a, q) => a + q.x, 0) / others.length; dy = p.y - others.reduce((a, q) => a + q.y, 0) / others.length; }
+    const d = Math.hypot(dx, dy) || 1; p.ldx = dx / d; p.ldy = dy / d;
+    p.px = p.x * k; p.py = p.y * k; p.pr = p.r * k; p.cell = Math.max(1.6, (p.pr / Math.sqrt(p.nodes.length)) * 0.78);
+    p.nodes.sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true }));
+    p.nodes.forEach((n, i) => {
+      const rr = p.pr * Math.sqrt((i + 0.5) / p.nodes.length) * 0.92, th = i * golden;
+      n.tx = p.px + Math.cos(th) * rr; n.ty = p.py + Math.sin(th) * rr; n.cell = p.cell;
+      n.pr = p.cell * (planets ? 0.46 : 0.6) * (0.55 + 0.45 * Math.sqrt(n.cpus_total / maxCpus));
+      if (n.fresh) { n.x = n.tx; n.y = n.ty; n.fresh = false; }
+    });
+  }
+  const live = [...ents.jobs.values()].filter(j => !j.died), maxMass = Math.max(...live.map(j => j.mass), 1);
+  for (const j of ents.jobs.values()) { j.size = 2.5 + Math.sqrt(j.mass / maxMass) * Math.min(22, Rorbit * 0.07); j.rad = Rfield * 1.02 + j.radf * Math.max(Rorbit - Rfield * 1.02 - j.size, 4); }
+
+  const pendingCount = Math.min(snap.summary.pending, 900), specks = [];
+  for (let i = 0; i < pendingCount; i++) { const h = hash("p" + i); specks.push({ ang: unit(h) * 6.283, rad: Rorbit - 4 - unit(h >> 4) * ringBand * 0.6, seed: unit(h >> 9) }); }
+
+  const hist = snap.history || [], per = Math.max(1, Math.ceil(hist.length / 72)), rings = [];
+  for (let i = 0; i < hist.length; i += per) {
+    const c = hist.slice(i, i + per), effs = c.filter(b => b.cpu_eff != null);
+    rings.push({ t: c[0].t, hours: c.length, core_hours: c.reduce((s, b) => s + b.core_hours, 0), failed: c.reduce((s, b) => s + b.failed, 0), ended: c.reduce((s, b) => s + b.ended, 0), cpu_eff: effs.length ? effs.reduce((s, b) => s + b.cpu_eff, 0) / effs.length : null });
+  }
+  const chs = rings.map(r => r.core_hours), maxCH = Math.max(...chs, 1), minCH = Math.min(...chs, maxCH), slot = ringBand / Math.max(rings.length, 1);
+  rings.forEach((r, i) => {
+    r.rad = Rorbit + 8 + slot * (i + 0.5);
+    const rel = maxCH > minCH ? (r.core_hours - minCH) / (maxCH - minCH) : 0.5;
+    r.width = 0.4 + rel * Math.min(slot * 0.55, 5); r.amp = (r.cpu_eff == null ? 0.15 : 1 - r.cpu_eff) * slot * 0.45; r.seed = hash("r" + r.t);
+  });
+
+  const s = snap.summary;
+  const pressure = Math.min(1, (s.pending_cpus || 0) / Math.max(s.cpus_total, 1) * 2 + Math.min((s.median_wait_s || 0) / 14400, 0.5));
+  const now = snap.generated_at;
+  const sparks = (snap.recent || []).filter(j => ["FAILED", "OUT_OF_MEMORY", "TIMEOUT", "NODE_FAIL"].includes(j.state) && j.end_ts && now - j.end_ts < 600).slice(0, 40).map(j => {
+    const n = [...ents.nodes.values()].find(q => q.partitions.includes(j.partition)) || parts[0]?.nodes[0];
+    return { node: n, born: nowMs() + unit(hash(j.id)) * 4000, seed: hash(j.id) };
+  });
+
+  // tide: history as a landscape
+  const hw = W * 0.42, cols = [];
+  const colsSrc = hist.length > 168 ? rings : hist.map(h => ({ ...h, hours: 1 }));
+  const cmax = Math.max(...colsSrc.map(c => c.core_hours), 1), colW = 2 * hw / Math.max(colsSrc.length, 1), tideH = H * 0.4, tideY = H * 0.16;
+  colsSrc.forEach((c, i) => cols.push({ ...c, x: -hw + colW * (i + 0.5), w: colW, h: c.core_hours / cmax * tideH, seed: hash("c" + c.t) }));
+  const tide = { cols, hw, y0: tideY, maxH: tideH, cmax, span: hist.length };
+
+  // accounts: bubbles of running cores, jobs inside
+  const acc = new Map();
+  for (const j of live) { const a = acc.get(j.account) || acc.set(j.account, { name: j.account, cores: 0, jobs: [], users: new Set(), pending: 0 }).get(j.account); a.cores += j.cpus; a.jobs.push(j); a.users.add(j.user); }
+  for (const p of snap.jobs_pending || []) { const a = acc.get(p.account) || acc.set(p.account, { name: p.account, cores: 0, jobs: [], users: new Set(), pending: 0 }).get(p.account); a.pending += p.cpus * (p.count || 1); }
+  const bubbles = [...acc.values()].map(a => ({ ...a, r: Math.sqrt(Math.max(a.cores, 1)) + 1.5 })).sort((a, b) => b.cores - a.cores);
+  const bext = bubbles.length ? packCircles(bubbles, 1.2) : 1, bk = R * 0.82 / bext;
+  for (const b of bubbles) { b.px = b.x * bk; b.py = b.y * bk; b.pr = b.r * bk; b.jobs.sort((x, y) => y.cpus - x.cpus); }
+
+  // queue: pending jobs as drops sinking by wait time, one lane per partition
+  const pend = (snap.jobs_pending || []).slice(0, 900);
+  const laneNames = [...new Set([...(s.partitions || []).map(p => p.name), ...pend.map(p => p.partition)])].sort();
+  const qw = Math.min(W * 0.44, 90 * laneNames.length), laneW = 2 * qw / Math.max(laneNames.length, 1), qTop = -H * 0.3, qH = H * 0.56;
+  const maxWait = Math.max(86400, ...pend.map(p => p.wait_s)), lw = Math.log10(maxWait) - Math.log10(30);
+  const ymap = (w) => qTop + (Math.log10(Math.max(w, 30)) - Math.log10(30)) / lw * qH;
+  const lanes = laneNames.map((name, i) => { const ps = pend.filter(p => p.partition === name); const waits = ps.map(p => p.wait_s).sort((a, b) => a - b); return { name, x: -qw + laneW * (i + 0.5), w: laneW, count: ps.reduce((a, p) => a + (p.count || 1), 0), median: waits.length ? waits[waits.length >> 1] : null, running: live.filter(j => j.partition === name).length }; });
+  const maxDropCores = Math.max(1, ...pend.map(p => p.cpus * (p.count || 1)));
+  const drops = pend.map(p => { const h = hash("q" + p.id), li = laneNames.indexOf(p.partition); return { ...p, h, x: -qw + laneW * (li + 0.5) + (unit(h) - 0.5) * laneW * 0.7, y: ymap(p.wait_s), r: 1.6 + Math.sqrt(p.cpus * (p.count || 1) / maxDropCores) * Math.min(laneW * 0.12, 12), seed: unit(h >> 5) }; });
+  const depthMarks = [60, 600, 3600, 6 * 3600, 86400, 3 * 86400, 7 * 86400].filter(w => w <= maxWait * 1.01).map(w => ({ w, y: ymap(w) }));
+  const queue = { lanes, drops, qw, qTop, qH, depthMarks };
+
+  // kennel: every node is a food bowl on a grid, grouped like the islands
+  const knodes = parts.flatMap(p => p.nodes), N = Math.max(knodes.length, 1);
+  const kTop = -H * 0.36, kH = H * 0.6, kW = W * 0.84;
+  let kcols = Math.max(1, Math.ceil(Math.sqrt(N * kW / kH))), krows = Math.ceil(N / kcols);
+  const kc = Math.min(kW / kcols, kH / krows);
+  knodes.forEach((n, i) => { n.kx = -kc * kcols / 2 + kc * ((i % kcols) + 0.5); n.ky = kTop + kc * (Math.floor(i / kcols) + 0.5); });
+  const kpend = (snap.jobs_pending || []).slice(0, Math.min(80, Math.floor(kW / (kc * 0.55))));
+  const kennel = { nodes: knodes, cell: kc, cols: kcols, rows: krows, top: kTop, bottom: kTop + kc * krows, width: kc * kcols, pending: kpend, pendingTotal: s.pending };
+
+  const aqua = {
+    bubbles: Array.from({ length: 70 }, (_, i) => ({ x: (unit(hash("b" + i)) - 0.5) * kW, speed: 12 + unit(hash("bs" + i)) * 20, r: 0.8 + unit(hash("br" + i)) * 1.8, seed: unit(hash("bp" + i)) })),
+    weeds: Array.from({ length: Math.max(6, Math.round(kW / 90)) }, (_, i) => ({ x: -kW / 2 + (i + 0.5) * kW / Math.max(6, Math.round(kW / 90)) + (unit(hash("w" + i)) - 0.5) * 30, h: kc * (0.7 + unit(hash("wh" + i)) * 0.9), seed: unit(hash("wp" + i)) })),
+    school: (snap.jobs_pending || []).slice(0, 60), pendingTotal: s.pending, width: kW,
+  };
+  // waits: queue wait per job, grouped by a selectable dimension; finished jobs are real waits, pending ones are still counting
+  const coreBin = (c) => c <= 1 ? "1 core" : c <= 4 ? "2–4" : c <= 16 ? "5–16" : c <= 64 ? "17–64" : c <= 256 ? "65–256" : "257+";
+  const gpuBin = (g) => !g ? "no GPU" : g === 1 ? "1 GPU" : g === 2 ? "2 GPUs" : g <= 4 ? "3–4 GPUs" : g <= 8 ? "5–8 GPUs" : "9+ GPUs";
+  const BIN_ORDER = { cores: ["1 core", "2–4", "5–16", "17–64", "65–256", "257+"], gpus: ["no GPU", "1 GPU", "2 GPUs", "3–4 GPUs", "5–8 GPUs", "9+ GPUs"] };
+  const dimKey = (j) => cfg.waitDim === "partition" ? (j.partition || "?") : cfg.waitDim === "cores" ? coreBin(j.cpus || 1) : cfg.waitDim === "gpus" ? gpuBin(j.gpus || 0)
+    : cfg.waitDim === "gputype" ? (j.gpus ? (j.gpu_type || "GPU, type unknown") : "no GPU") : cfg.waitDim === "user" ? (j.user || "?")
+    : (j.submit_ts ? String(new Date(j.submit_ts * 1000).getHours()).padStart(2, "0") + ":00" : "?");
+  const samples = [];
+  for (const j of (snap.recent || [])) if (j.wait_s != null && j.state !== "CANCELLED") samples.push({ ...j, pendingNow: false });
+  for (const p of (snap.jobs_pending || [])) if (p.wait_s != null) samples.push({ ...p, pendingNow: true });
+  const groups2 = new Map();
+  for (const x of samples) { const k = dimKey(x); (groups2.get(k) || groups2.set(k, []).get(k)).push(x); }
+  let keys = [...groups2.keys()];
+  if (BIN_ORDER[cfg.waitDim]) keys = BIN_ORDER[cfg.waitDim].filter(k => groups2.has(k));
+  else if (cfg.waitDim === "user") keys.sort((a, b) => groups2.get(b).length - groups2.get(a).length).splice(14);
+  else keys.sort();
+  const q = (arr, f) => arr.length ? arr[Math.min(arr.length - 1, Math.floor(f * arr.length))] : null;
+  const wcols = keys.map(k => { const xs = groups2.get(k), done = xs.filter(x => !x.pendingNow).map(x => x.wait_s).sort((a, b) => a - b); return { name: k, all: xs, n: xs.length, pending: xs.length - done.length, median: q(done, 0.5), p90: q(done, 0.9), max: done.length ? done[done.length - 1] : null }; });
+  const wmaxWait = Math.max(3600, ...samples.map(x => x.wait_s)), wlw = Math.log10(wmaxWait) - Math.log10(30), wTop = -H * 0.26, wH = H * 0.5;
+  const wymap = (w) => wTop + wH - (Math.log10(Math.max(w, 30)) - Math.log10(30)) / wlw * wH;
+  const ww = Math.min(W * 0.44, 110 * Math.max(wcols.length, 1)), wcolW = 2 * ww / Math.max(wcols.length, 1);
+  wcols.forEach((c, i) => {
+    c.x = -ww + wcolW * (i + 0.5); c.w = wcolW;
+    const per = Math.min(c.all.length, 350), step = c.all.length / per;
+    c.dots = [];
+    for (let k = 0; k < per; k++) { const x = c.all[Math.floor(k * step)], h = hash("w" + x.id); c.dots.push({ j: x, x: c.x + (unit(h) - 0.5) * wcolW * 0.72, y: wymap(x.wait_s), r: 1.4 + Math.sqrt(Math.min(x.cpus || 1, 256)) * 0.18, seed: unit(h >> 6), delay: unit(h >> 11) }); }
+    c.ym = c.median != null ? wymap(c.median) : null; c.y90 = c.p90 != null ? wymap(c.p90) : null;
+  });
+  const wmarks = [60, 600, 3600, 6 * 3600, 86400, 3 * 86400, 7 * 86400].filter(w => w <= wmaxWait * 1.01).map(w => ({ w, y: wymap(w) }));
+  const waits = { cols: wcols, ww, top: wTop, h: wH, marks: wmarks, total: samples.length, pendingTotal: samples.filter(x => x.pendingNow).length };
+
+  // cortex: nodes, jobs and job features as neurons wired by what runs where
+  const cortex = buildCortex(R, live);
+
+  L = { R, Rring, Rorbit, Rfield, ringBand, parts, specks, rings, pressure, sparks, planets, tide, bubbles, queue, kennel, aqua, waits, cortex };
+}
+
+// ------------------------------------------------------------ cortex graph
+const hubs = new Map();   // feature neurons persist so they keep their place between refreshes
+function buildCortex(R, live) {
+  const P = PAL(), verts = [], edges = [], seen = new Set();
+  const place = (o, near) => { if (o.gx == null) { const h = hash(o.gid), a = unit(h) * 6.283, d = unit(h >> 5); o.gx = near ? near.gx + Math.cos(a) * 20 : Math.cos(a) * R * d; o.gy = near ? near.gy + Math.sin(a) * 20 : Math.sin(a) * R * d; o.gvx = 0; o.gvy = 0; } };
+  for (const h of hubs.values()) h.count = 0;
+  const hub = (key, name, kind, col) => {
+    let h = hubs.get(key); if (!h) { h = { gid: "hub:" + key, name, hkind: kind, count: 0 }; hubs.set(key, h); }
+    h.col = col; seen.add(key); place(h); return h;
+  };
+  const nodeVerts = new Map(), maxC = Math.max(...[...ents.nodes.values()].map(n => n.cpus_total), 1);
+  const nodeList = [...ents.nodes.values()].sort((a, b) => b.moons.length - a.moons.length).slice(0, 600);
+  for (const n of nodeList) { n.gid = "n:" + n.name; place(n); const v = { kind: "node", o: n, r: 2.2 + 4 * Math.sqrt(n.cpus_total / maxC), charge: 1, col: P.node(n) }; nodeVerts.set(n.name, v); verts.push(v); }
+  const jobs = live.sort((a, b) => b.cpus - a.cpus).slice(0, 400);
+  for (const j of jobs) {
+    j.gid = "j:" + j.id; const first = j.nodelist.map(nm => ents.nodes.get(nm)).find(Boolean); place(j, first);
+    const v = { kind: "job", o: j, r: 1.6 + 2.2 * Math.sqrt(Math.min(j.cpus, 256) / 256) * 2, charge: 0.6, col: P.acct(j.account) }; verts.push(v);
+    for (const nm of j.nodelist) { const nv = nodeVerts.get(nm); if (nv) edges.push({ a: v, b: nv, rest: R * 0.12, k: 0.04, kind: "runs" }); }
+    const hp = hub("p:" + j.partition, j.partition, "partition", C.ink), ha = hub("a:" + j.account, j.account, "account", P.acct(j.account));
+    edges.push({ a: v, b: hp, rest: R * 0.45, k: 0.004, kind: "feature" }); edges.push({ a: v, b: ha, rest: R * 0.45, k: 0.004, kind: "feature" }); hp.count++; ha.count++;
+    if (j.gpus) { const hg = hub("g:" + (j.gpu_type || "gpu"), (j.gpu_type || "GPU"), "gpu type", C.ring); edges.push({ a: v, b: hg, rest: R * 0.45, k: 0.004, kind: "feature" }); hg.count++; }
+  }
+  for (const k of [...hubs.keys()]) if (!seen.has(k)) hubs.delete(k);
+  // anchor the features on a ring: partitions on the left, accounts on the right, GPU types on top
+  const kinds = { partition: [Math.PI * 0.6, Math.PI * 1.4], account: [-Math.PI * 0.4, Math.PI * 0.4], "gpu type": [-Math.PI * 0.75, -Math.PI * 0.25] };
+  for (const kind of Object.keys(kinds)) {
+    const hs = [...hubs.values()].filter(h => h.hkind === kind).sort((a, b) => a.name.localeCompare(b.name)), [a0, a1] = kinds[kind];
+    hs.forEach((h, i) => { const a = hs.length === 1 ? (a0 + a1) / 2 : a0 + (a1 - a0) * (i + 0.5) / hs.length; h.ax = Math.cos(a) * R * 0.78 * (W / H > 1.3 ? 1.25 : 1); h.ay = Math.sin(a) * R * 0.78; });
+  }
+  for (const h of hubs.values()) verts.push({ kind: "hub", o: h, r: Math.min(22, 4 + 2.2 * Math.sqrt(h.count)), charge: 2.5, col: h.col });
+  // edges from the hub's side reference the hub object; give every edge the vertex objects
+  const byObj = new Map(verts.map(v => [v.o, v]));
+  for (const e of edges) { if (!e.b.kind) e.b = byObj.get(e.b); }
+  return { verts, edges, alpha: 1, bounds: { x: W * 0.47, y: H * 0.40 } };
+}
+function stepCortex(G, iters) {
+  const V = G.verts, n = V.length;
+  for (let it = 0; it < iters; it++) {
+    for (let i = 0; i < n; i++) { const a = V[i].o; for (let j = i + 1; j < n; j++) { const b = V[j].o; let dx = b.gx - a.gx, dy = b.gy - a.gy, d2 = dx * dx + dy * dy; if (d2 > 90000) continue; d2 = Math.max(d2, 36); const f = 260 * V[i].charge * V[j].charge / d2, d = Math.sqrt(d2); dx = dx / d * f; dy = dy / d * f; a.gvx -= dx; a.gvy -= dy; b.gvx += dx; b.gvy += dy; } }
+    for (const e of G.edges) { const a = e.a.o, b = e.b.o, dx = b.gx - a.gx, dy = b.gy - a.gy, d = Math.hypot(dx, dy) || 1, f = (d - e.rest) * e.k; a.gvx += dx / d * f; a.gvy += dy / d * f; b.gvx -= dx / d * f; b.gvy -= dy / d * f; }
+    for (const v of V) { const o = v.o; if (v.kind === "hub") { o.gvx += (o.ax - o.gx) * 0.06; o.gvy += (o.ay - o.gy) * 0.06; } else { o.gvx -= o.gx * 0.0012; o.gvy -= o.gy * 0.0012; } o.gvx *= 0.82; o.gvy *= 0.82; o.gx += o.gvx * G.alpha; o.gy += o.gvy * G.alpha; o.gx = Math.max(-G.bounds.x, Math.min(G.bounds.x, o.gx)); o.gy = Math.max(-G.bounds.y, Math.min(G.bounds.y, o.gy)); }
+  }
+  G.alpha = Math.max(0.06, G.alpha * 0.992);
+}
+
+// ------------------------------------------------------------ camera
+function toWorld(sx, sy) { return { x: (sx - W / 2) / cam.s + cam.x, y: (sy - H / 2) / cam.s + cam.y }; }
+function toScreen(wx, wy) { return { x: (wx - cam.x) * cam.s + W / 2, y: (wy - cam.y) * cam.s + H / 2 }; }
+function zoomAt(sx, sy, factor) {
+  const before = toWorld(sx, sy);
+  cam.s = cam.ts = Math.min(80, Math.max(0.5, cam.s * factor));
+  cam.x = cam.tx = before.x - (sx - W / 2) / cam.s; cam.y = cam.ty = before.y - (sy - H / 2) / cam.s; focus = null;
+}
+function visit(o, px, py, size) { focus = { o, px, py }; cam.tx = px; cam.ty = py; cam.ts = Math.min(80, Math.min(W, H) * 0.13 / size); }
+function resetView() { focus = null; cam.tx = 0; cam.ty = 0; cam.ts = 1; }
+
+// ------------------------------------------------------------ draw helpers
+const noise = (seed, t) => Math.sin(t * 1.3 + seed * 6.1) * 0.6 + Math.sin(t * 2.9 + seed * 17.7) * 0.4;
+function label(text, wx, wy, px, color, align, baseline, dx = 0, dy = 0) {   // screen-space text: crisp at any zoom
+  const p = toScreen(wx, wy);
+  ctx.save(); ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  ctx.fillStyle = color; ctx.font = `${px}px ${font()}`; ctx.textAlign = align; ctx.textBaseline = baseline;
+  ctx.fillText(text, p.x + dx, p.y + dy); ctx.restore();
+}
+const labelPx = (base) => Math.min(base + 5, base + 2 * Math.log(Math.max(cam.s, 1)));
+const vis = (x, y, r) => { const p = toScreen(x, y); const rr = r * cam.s; return p.x + rr > 0 && p.x - rr < W && p.y + rr > 0 && p.y - rr < H; };
+
+function draw(tms) {
+  requestAnimationFrame(draw);
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  ctx.fillStyle = C.bg; ctx.fillRect(0, 0, W, H);
+  if (!L) return;
+  const t = reduced ? 0 : tms / 1000, k = reduced ? 1 : 0.08;
+  if (focus) { cam.tx = focus.o.x ?? focus.px; cam.ty = focus.o.y ?? focus.py; }
+  cam.x = lerp(cam.x, cam.tx, k); cam.y = lerp(cam.y, cam.ty, k); cam.s = Math.exp(lerp(Math.log(cam.s), Math.log(cam.ts), k));
+  for (const n of ents.nodes.values()) { n.x = lerp(n.x, n.tx, reduced ? 1 : 0.06); n.y = lerp(n.y, n.ty, reduced ? 1 : 0.06); }
+  ctx.translate(W / 2, H / 2); ctx.scale(cam.s, cam.s); ctx.translate(-cam.x, -cam.y);
+  if (cfg.view === "cortex") drawCortex(t, tms);
+  else if (cfg.view === "waits") drawWaits(t, tms);
+  else if (cfg.view === "kennel") drawKennel(t, tms);
+  else if (cfg.view === "aquarium") drawAquarium(t, tms);
+  else if (cfg.view === "tide") drawTide(t, tms);
+  else if (cfg.view === "accounts") drawAccounts(t, tms);
+  else if (cfg.view === "queue") drawQueue(t, tms);
+  else drawField(t, tms);
+}
+
+// ------------------------------------------------------------ islands / planets
+function drawField(t, tms) {
+  const S = cam.s, inv = 1 / S, P = PAL();
+  ctx.lineCap = "round";
+  const rot = t * 0.004;
+  for (const r of L.rings) {
+    ctx.beginPath();
+    for (let i = 0; i <= 180; i++) {
+      const a = (i / 180) * 6.283, n = r.amp * (Math.sin(a * 11 + r.seed % 7) * 0.5 + Math.sin(a * 23 + r.seed % 13) * 0.3 + Math.sin(a * 41 + r.seed % 29) * 0.2), rr = r.rad + n, aa = a + rot;
+      i ? ctx.lineTo(Math.cos(aa) * rr, Math.sin(aa) * rr) : ctx.moveTo(Math.cos(aa) * rr, Math.sin(aa) * rr);
+    }
+    ctx.strokeStyle = rgba(P.ring(r), 0.26 + 0.55 * Math.min(r.width / 5, 1)); ctx.lineWidth = r.width; ctx.stroke();
+    for (let f = 0; f < Math.min(r.failed, 60); f++) {
+      const a = unit((r.seed + f * 2654435761) >>> 0) * 6.283 + rot;
+      ctx.fillStyle = rgba(P.fail(), 0.85); ctx.beginPath(); ctx.arc(Math.cos(a) * r.rad, Math.sin(a) * r.rad, Math.max(0.9, r.width * 0.45), 0, 6.3); ctx.fill();
+    }
+  }
+  const sp = 0.05 + L.pressure * 0.3;
+  for (const s of L.specks) { const a = s.ang + t * sp * (0.5 + s.seed), rr = s.rad + noise(s.seed, t * 0.4) * 3; ctx.fillStyle = rgba(P.pending(), 0.35 + 0.4 * s.seed); ctx.fillRect(Math.cos(a) * rr, Math.sin(a) * rr, 1.4 * inv, 1.4 * inv); }
+
+  if (!L.planets) for (const j of ents.jobs.values()) {
+    const age = (tms - j.born) / 1000, speed = (0.08 + L.pressure * 0.2) / Math.sqrt(j.size / 3), col = P.acct(j.account);
+    const a = j.ang + t * speed * j.dir, wob = noise(j.seed, t * 0.3) * (2 + L.pressure * 10);
+    let rad = j.rad + wob, alpha = 1, size = j.size;
+    if (j.spawn && age < 3) { const e = 1 - Math.pow(1 - Math.min(age / 3, 1), 3); rad = lerp(L.Rorbit - 10, rad, e); alpha = e; size *= e; }
+    if (j.died) { const d = Math.min((tms - j.died) / 4000, 1); alpha = 1 - d; size = j.size * (1 + d * 2.5); }
+    const x = Math.cos(a) * rad, y = Math.sin(a) * rad; j.sx = x; j.sy = y;
+    if (alpha <= 0 || !vis(x, y, size)) continue;
+    const g = ctx.createRadialGradient(x, y, 0, x, y, size);
+    g.addColorStop(0, rgba(col, 0.55 * alpha)); g.addColorStop(0.7, rgba(col, 0.28 * alpha)); g.addColorStop(1, rgba(col, 0));
+    ctx.fillStyle = g; ctx.beginPath(); ctx.arc(x, y, size, 0, 6.3); ctx.fill();
+    if (j.gpus && !j.died) { ctx.strokeStyle = rgba(col, 0.7 * alpha); ctx.lineWidth = 0.8; ctx.beginPath(); ctx.arc(x, y, size * 0.55, 0, 6.3); ctx.stroke(); }
+    if (S >= 1.8 && !j.died) label(`${j.user} · ${j.cpus}c · ${fmtDur(j.elapsed_s)}`, x, y + size, labelPx(12), rgba(C.ink, 0.85), "center", "top", 0, 3);
+  }
+
+  const showNames = S * (L.parts[0]?.cell || 2) > 16;
+  for (const p of L.parts) {
+    if (!vis(p.px, p.py, p.pr * 1.4)) continue;
+    ctx.fillStyle = rgba(C.ink, 0.035); ctx.beginPath(); ctx.arc(p.px, p.py, p.pr + p.cell * 1.6, 0, 6.3); ctx.fill();
+    for (const n of p.nodes) {
+      if (!vis(n.x, n.y, n.cell * 2.2)) continue;
+      const col = P.node(n), frac = n.cpus_total ? n.cpus_alloc / n.cpus_total : 0;
+      const loadRate = n.cpus_total && n.load != null ? Math.min(n.load / n.cpus_total, 1.5) : frac, pulse = 1 + 0.1 * Math.sin(t * (0.6 + loadRate * 3) + n.phase);
+      const sinceChange = (tms - n.changedAt) / 2000;
+      if (sinceChange < 1) { ctx.strokeStyle = rgba(col, 1 - sinceChange); ctx.lineWidth = Math.max(0.5, n.cell * 0.15); ctx.beginPath(); ctx.arc(n.x, n.y, n.cell * (0.6 + sinceChange * 1.6), 0, 6.3); ctx.stroke(); }
+      const moonsVisible = L.planets || S * n.cell > 14;
+      if (L.planets || moonsVisible) drawPlanet(n, col, frac, pulse, t, tms, moonsVisible);
+      else if (n.state === "idle" || n.state === "down" || n.state === "drain") {
+        ctx.strokeStyle = rgba(col, n.state === "idle" ? 0.55 : 0.8); ctx.lineWidth = Math.max(0.6, n.cell * 0.28); ctx.beginPath(); ctx.arc(n.x, n.y, n.cell * 0.78, 0, 6.3); ctx.stroke();
+        if (n.state !== "idle") { ctx.fillStyle = rgba(col, 0.5); ctx.beginPath(); ctx.arc(n.x, n.y, n.cell * 0.35, 0, 6.3); ctx.fill(); }
+      } else { ctx.fillStyle = rgba(col, 0.35 + 0.6 * frac); ctx.beginPath(); ctx.arc(n.x, n.y, n.cell * (0.55 + 0.4 * frac) * pulse, 0, 6.3); ctx.fill(); }
+      if (showNames && !iconMode) label(n.name, n.x, n.y + n.cell * (L.planets ? 1.05 : 0.9), Math.min(14, Math.max(11, n.cell * 0.5 * S)), rgba(C.muted, 0.95), "center", "top");
+    }
+    if (iconMode) continue;
+    const fs = Math.max(12, Math.min(16, p.pr * 0.2 * S)), off = p.pr + p.cell * 1.8 + fs * 0.9 * inv;
+    label(p.name, p.px + p.ldx * off, p.py + p.ldy * off, fs, rgba(C.muted, 0.9), "center", "middle");
+  }
+  for (const s of L.sparks) {
+    const age = (tms - s.born) / 1000; if (age > 6 || age < 0 || !s.node) continue;
+    for (let i = 0; i < 7; i++) {
+      const a = (s.seed % 360 + i * 51.4) * Math.PI / 180, d = s.node.cell + age * 25 * (0.6 + ((s.seed >> i) & 3) / 3);
+      ctx.fillStyle = rgba(P.fail(), Math.max(0, 1 - age / 6)); ctx.fillRect(s.node.x + Math.cos(a) * d, s.node.y + Math.sin(a) * d - age * 4, 1.8 * inv, 1.8 * inv);
+    }
+  }
+}
+
+function drawPlanet(n, col, frac, pulse, t, tms, moonsVisible) {
+  const r = n.pr * pulse, S = cam.s, inv = 1 / S, P = PAL();
+  const dim = n.state === "idle" || n.state === "down" || n.state === "drain";
+  const g = ctx.createRadialGradient(n.x - r * 0.35, n.y - r * 0.35, r * 0.1, n.x, n.y, r);
+  g.addColorStop(0, rgba(col, dim ? 0.45 : 0.95)); g.addColorStop(1, rgba(col, dim ? 0.15 : 0.45));
+  ctx.fillStyle = g; ctx.beginPath(); ctx.arc(n.x, n.y, r, 0, 6.3); ctx.fill();
+  if (n.state === "mixed" && frac > 0 && cfg.palette === "dusk") { ctx.fillStyle = rgba(C.bg, 0.38); ctx.beginPath(); ctx.arc(n.x, n.y, r, -Math.PI / 2 + frac * 6.283, 3 * Math.PI / 2, false); ctx.lineTo(n.x, n.y); ctx.fill(); }
+  if (n.state === "drain" || n.state === "down") { ctx.strokeStyle = rgba(col, 0.9); ctx.lineWidth = Math.max(0.6, r * 0.12); ctx.setLineDash([r * 0.5, r * 0.35]); ctx.beginPath(); ctx.arc(n.x, n.y, r * 1.15, 0, 6.3); ctx.stroke(); ctx.setLineDash([]); }
+  if (n.gpus) { ctx.save(); ctx.translate(n.x, n.y); ctx.rotate(-0.4); ctx.scale(1, 0.32); ctx.strokeStyle = rgba(C.ink, 0.35); ctx.lineWidth = Math.max(0.5, r * 0.08 * Math.min(n.gpus, 8) / 2); ctx.beginPath(); ctx.arc(0, 0, r * 1.55, 0, 6.3); ctx.stroke(); ctx.restore(); }
+  if (!moonsVisible) return;
+  const orbitMax = n.cell * 0.82, orbitMin = r * 1.3, claimed = n.moons.reduce((a, m) => a + m.cpus, 0), cap = Math.max(n.cpus_total || 1, claimed);
+  n.moons.forEach((m, i) => {
+    const j = m.job, col2 = P.acct(j.account), f = (i + 0.5) / Math.max(n.moons.length, 1);
+    const orbit = lerp(orbitMin, Math.max(orbitMax, orbitMin + 1), 0.15 + 0.85 * ((f + m.seed * 0.3) % 1)), w = (0.35 + 0.9 * Math.pow(orbitMin / orbit, 1.5)) * (j.dir || 1), a = m.seed * 6.283 + t * w;
+    let mr = Math.max(0.4, Math.sqrt(m.cpus / cap) * r * 0.42), alpha = 1, ox = orbit;
+    const age = (tms - j.born) / 1000; if (age < 2) alpha = Math.min(age / 2, 1);
+    if (j.died) { const d = Math.min((tms - j.died) / 3000, 1); alpha = 1 - d; ox = orbit + d * n.cell * 0.8; }
+    const x = n.x + Math.cos(a) * ox, y = n.y + Math.sin(a) * ox * 0.9; if (alpha <= 0) return;
+    ctx.strokeStyle = rgba(C.ink, 0.07); ctx.lineWidth = 0.5 * inv; ctx.beginPath(); ctx.ellipse(n.x, n.y, orbit, orbit * 0.9, 0, 0, 6.3); ctx.stroke();
+    ctx.fillStyle = rgba(col2, 0.9 * alpha); ctx.beginPath(); ctx.arc(x, y, mr, 0, 6.3); ctx.fill();
+    if (j.gpus) { ctx.strokeStyle = rgba(col2, 0.8 * alpha); ctx.lineWidth = 0.4 * inv; ctx.beginPath(); ctx.arc(x, y, mr * 1.6, 0, 6.3); ctx.stroke(); }
+    if (mr * S > 4 && !j.died) label(mr * S > 9 ? `${j.user} ${j.id} · ${Math.round(m.cpus)}c · ${fmtDur(j.elapsed_s)}` : j.user, x, y, labelPx(12), rgba(C.ink, 0.9 * alpha), "left", "middle", mr * S + 4, 0);
+  });
+}
+
+// ------------------------------------------------------------ tide: the window as a landscape
+function drawTide(t, tms) {
+  const T = L.tide, S = cam.s, inv = 1 / S, P = PAL(), n = T.cols.length;
+  if (!n) return;
+  const top = (c, i) => T.y0 - c.h - Math.sin(t * 0.7 + i * 0.45) * 2.5 * Math.min(c.h / 20, 1);
+  // layered strata: five bands from the baseline, each slightly more opaque
+  for (let band = 5; band >= 1; band--) {
+    ctx.beginPath(); ctx.moveTo(-T.hw, T.y0);
+    T.cols.forEach((c, i) => { const y = T.y0 - (T.y0 - top(c, i)) * band / 5, rough = (c.cpu_eff == null ? 0.15 : 1 - c.cpu_eff) * 6 * Math.sin(i * 7.3 + band * 2.1 + c.seed % 5); ctx.lineTo(c.x, y + (band < 5 ? rough : 0)); });
+    ctx.lineTo(T.hw, T.y0); ctx.closePath();
+    const col = cfg.palette === "rainbow" ? spectrum(band / 5) : C.ring;
+    ctx.fillStyle = rgba(col, cfg.palette === "rainbow" ? 0.22 : 0.08 + band * 0.05); ctx.fill();
+  }
+  // surface line, coloured per column
+  T.cols.forEach((c, i) => {
+    const y = top(c, i), prev = T.cols[i - 1];
+    ctx.strokeStyle = rgba(P.ring(c), 0.9); ctx.lineWidth = 1.4 * inv;
+    ctx.beginPath(); ctx.moveTo(prev ? prev.x : c.x - c.w / 2, prev ? top(prev, i - 1) : y); ctx.lineTo(c.x, y); ctx.stroke();
+    // embers: failures rising off the surface
+    for (let f = 0; f < Math.min(c.failed, 40); f++) {
+      const seed = unit((c.seed + f * 2654435761) >>> 0), rise = ((t * 10 * (0.5 + seed) + seed * 80) % 70), a = Math.max(0, 1 - rise / 70);
+      ctx.fillStyle = rgba(P.fail(), a * 0.9); ctx.fillRect(c.x + (seed - 0.5) * c.w * 0.8 + Math.sin(t + seed * 9) * 2, y - rise, 1.8 * inv, 1.8 * inv);
+    }
+  });
+  // baseline and time ticks
+  ctx.strokeStyle = rgba(C.ink, 0.25); ctx.lineWidth = 1 * inv; ctx.beginPath(); ctx.moveTo(-T.hw, T.y0); ctx.lineTo(T.hw, T.y0); ctx.stroke();
+  const every = Math.max(1, Math.round(n / Math.max(4, Math.min(16, W * S / 110)))), dayMode = T.span > 48;
+  T.cols.forEach((c, i) => {
+    if (i % every) return;
+    ctx.strokeStyle = rgba(C.ink, 0.25); ctx.beginPath(); ctx.moveTo(c.x, T.y0); ctx.lineTo(c.x, T.y0 + 5 * inv); ctx.stroke();
+    label(dayMode ? fmtDay(c.t) + " " + fmtHour(c.t) : fmtHour(c.t), c.x, T.y0, 12, rgba(C.muted, 0.95), "center", "top", 0, 8);
+  });
+  label("now", T.hw, T.y0, 12, rgba(C.ink, 0.9), "right", "bottom", 0, -6);
+  const peak = T.cols.reduce((a, c) => c.core_hours > a.core_hours ? c : a, T.cols[0]);
+  label(`${num(peak.core_hours)} core-hours in ${peak.hours > 1 ? peak.hours + " h" : "the hour"} ending ${fmtHour(peak.t + peak.hours * 3600)}`, peak.x, top(peak, T.cols.indexOf(peak)), 12, rgba(C.ink, 0.85), peak.x > 0 ? "right" : "left", "bottom", 0, -10);
+  label(`Core-hours delivered per hour over the last ${snap.window_hours} h. Thick layers are busy hours, rough layers inefficient ones; embers are failed jobs.`, -T.hw, T.y0, 13, rgba(C.muted, 0.95), "left", "top", 0, 34);
+}
+
+// ------------------------------------------------------------ accounts: who holds the machine right now
+function drawAccounts(t, tms) {
+  const S = cam.s, inv = 1 / S, P = PAL();
+  const maxPend = Math.max(1, ...L.bubbles.map(b => b.pending));
+  for (const b of L.bubbles) {
+    if (!vis(b.px, b.py, b.pr * 1.5)) continue;
+    const col = P.acct(b.name), breathe = 1 + 0.015 * Math.sin(t * 0.8 + unit(hash(b.name)) * 6);
+    const r = b.pr * breathe;
+    const g = ctx.createRadialGradient(b.px, b.py, r * 0.2, b.px, b.py, r);
+    g.addColorStop(0, rgba(col, 0.1)); g.addColorStop(1, rgba(col, 0.32));
+    ctx.fillStyle = g; ctx.beginPath(); ctx.arc(b.px, b.py, r, 0, 6.3); ctx.fill();
+    ctx.strokeStyle = rgba(col, 0.9); ctx.lineWidth = 1.2 * inv; ctx.stroke();
+    if (b.pending) { // pending cores as a dotted halo
+      ctx.strokeStyle = rgba(P.pending(), 0.6); ctx.lineWidth = Math.max(1 * inv, r * 0.06 * Math.sqrt(b.pending / maxPend)); ctx.setLineDash([3 * inv, 5 * inv]); ctx.lineDashOffset = -t * 20;
+      ctx.beginPath(); ctx.arc(b.px, b.py, r * 1.12, 0, 6.3); ctx.stroke(); ctx.setLineDash([]);
+    }
+    // jobs as bodies drifting inside the bubble, sized by cores
+    const totalCores = Math.max(b.cores, 1);
+    b.jobs.forEach((j, i) => {
+      const u = unit(hash(j.id)), orbit = r * (0.38 + 0.5 * Math.sqrt((i + 0.5) / b.jobs.length)), a = u * 6.283 + t * (0.05 + 0.25 / Math.sqrt(i + 1)) * (j.dir || 1);
+      const jr = Math.max(0.8 * inv, Math.sqrt(j.cpus / totalCores) * r * 0.45);
+      let alpha = 1; const age = (tms - j.born) / 1000; if (age < 2) alpha = age / 2; if (j.died) alpha = Math.max(0, 1 - (tms - j.died) / 3000);
+      const x = b.px + Math.cos(a) * orbit, y = b.py + Math.sin(a) * orbit;
+      ctx.fillStyle = rgba(col, 0.75 * alpha); ctx.beginPath(); ctx.arc(x, y, jr, 0, 6.3); ctx.fill();
+      if (jr * S > 7) label(`${j.user} · ${j.cpus}c`, x, y, labelPx(11), rgba(C.ink, 0.85 * alpha), "center", "middle");
+    });
+    if (r * S > 22) {
+      label(b.name, b.px, b.py, Math.min(20, Math.max(12, r * S * 0.16)), rgba(C.ink, 0.95), "center", r * S > 46 ? "bottom" : "middle", 0, r * S > 46 ? -2 : 0);
+      if (r * S > 46) label(`${num(b.cores)} cores · ${b.jobs.length} job${b.jobs.length === 1 ? "" : "s"} · ${b.users.size} user${b.users.size === 1 ? "" : "s"}`, b.px, b.py, 12, rgba(C.muted, 0.95), "center", "top", 0, 3);
+      if (r * S > 70 && b.pending) label(`${num(b.pending)} cores waiting`, b.px, b.py, 12, rgba(C.muted, 0.95), "center", "top", 0, 19);
+    }
+  }
+  if (!L.bubbles.length) label("No running jobs right now.", 0, 0, 16, rgba(C.muted, 0.9), "center", "middle");
+  label("Each bubble is an account, sized by the cores it holds right now; the dots inside are its jobs. A dotted halo is work it has waiting.", 0, -L.R * 0.98, 13, rgba(C.muted, 0.95), "center", "top");
+}
+
+// ------------------------------------------------------------ queue: what is waiting, and how long
+function drawQueue(t, tms) {
+  const Q = L.queue, S = cam.s, inv = 1 / S, P = PAL();
+  if (!Q.lanes.length) { label("Nothing is waiting.", 0, 0, 16, rgba(C.muted, 0.9), "center", "middle"); return; }
+  for (const m of Q.depthMarks) {
+    ctx.strokeStyle = rgba(C.ink, 0.1); ctx.lineWidth = 1 * inv; ctx.setLineDash([2 * inv, 6 * inv]); ctx.beginPath(); ctx.moveTo(-Q.qw, m.y); ctx.lineTo(Q.qw, m.y); ctx.stroke(); ctx.setLineDash([]);
+    label(fmtDur(m.w), -Q.qw, m.y, 11, rgba(C.muted, 0.9), "right", "middle", -8, 0);
+  }
+  label("waiting", -Q.qw, Q.qTop, 12, rgba(C.muted, 0.95), "right", "bottom", -8, -4);
+  for (const ln of Q.lanes) {
+    ctx.strokeStyle = rgba(C.ink, 0.08); ctx.lineWidth = 1 * inv; ctx.beginPath(); ctx.moveTo(ln.x - ln.w / 2, Q.qTop - 10); ctx.lineTo(ln.x - ln.w / 2, Q.qTop + Q.qH + 10); ctx.stroke();
+    label(ln.name, ln.x, Q.qTop, Math.min(16, Math.max(12, ln.w * S * 0.14)), rgba(C.ink, 0.95), "center", "bottom", 0, -22);
+    label(ln.count ? `${num(ln.count)} waiting · median ${fmtDur(ln.median)}` : "nothing waiting", ln.x, Q.qTop, 11, rgba(C.muted, 0.95), "center", "bottom", 0, -8);
+    ctx.fillStyle = rgba(C.ink, 0.06); ctx.fillRect(ln.x - ln.w / 2 + 4, Q.qTop + Q.qH + 10, ln.w - 8, 10);
+    label(`${num(ln.running)} running`, ln.x, Q.qTop + Q.qH + 20, 11, rgba(C.muted, 0.9), "center", "top", 0, 6);
+  }
+  ctx.strokeStyle = rgba(C.ink, 0.08); ctx.beginPath(); ctx.moveTo(Q.qw, Q.qTop - 10); ctx.lineTo(Q.qw, Q.qTop + Q.qH + 10); ctx.stroke();
+  for (const d of Q.drops) {
+    const sway = Math.sin(t * (0.6 + d.seed) + d.seed * 9) * 2, x = d.x + sway, y = d.y + Math.sin(t * 0.4 + d.seed * 5) * 1.5;
+    d.sx = x; d.sy = y;
+    if (!vis(x, y, d.r * 2)) continue;
+    const col = P.acct(d.account);
+    const g = ctx.createRadialGradient(x, y, 0, x, y, d.r); g.addColorStop(0, rgba(col, 0.9)); g.addColorStop(1, rgba(col, 0.35));
+    ctx.fillStyle = g; ctx.beginPath(); ctx.arc(x, y, d.r, 0, 6.3); ctx.fill();
+    if ((d.count || 1) > 1) { ctx.strokeStyle = rgba(col, 0.9); ctx.lineWidth = 0.8 * inv; ctx.setLineDash([2 * inv, 2 * inv]); ctx.beginPath(); ctx.arc(x, y, d.r + 2 * inv, 0, 6.3); ctx.stroke(); ctx.setLineDash([]); }
+    if (d.r * S > 12) label(`${d.user} · ${d.cpus}c${(d.count || 1) > 1 ? " ×" + d.count : ""}`, x, y, labelPx(11), rgba(C.ink, 0.9), "left", "middle", d.r * S + 4, 0);
+  }
+  label("Each drop is a pending job, sized by the cores it asks for, sinking the longer it has waited. Dotted drops are job arrays.", -Q.qw, Q.qTop + Q.qH + 50, 13, rgba(C.muted, 0.95), "left", "top");
+}
+// ------------------------------------------------------------ kennel: every node is a bowl of kibble, every job a corgi eating from it
+const FUR = "#d9985a", FUR_DARK = "#b8773f", CREAM = "#f7efe3", PINK = "#e8a0a8", NOSE = "#2a2420";
+function drawCorgi(x, y, size, facing, t, phase, collar, pose, alpha) {
+  // size ≈ shoulder height; facing 1 looks right, -1 looks left. pose: "eat" | "sit" | "trot"
+  ctx.save(); ctx.translate(x, y); ctx.scale(size * facing, size); ctx.globalAlpha *= alpha;
+  const chew = pose === "eat" ? Math.max(0, Math.sin(t * 5 + phase)) : 0;
+  const wag = Math.sin(t * (pose === "eat" ? 9 : 4) + phase) * 0.5;
+  const bounce = pose === "trot" ? Math.abs(Math.sin(t * 8 + phase)) * 0.12 : 0;
+  ctx.translate(0, -bounce);
+  if (pose === "sit") {
+    // haunches
+    ctx.fillStyle = FUR; ctx.beginPath(); ctx.ellipse(-0.25, 0.25, 0.75, 0.6, 0, 0, 6.3); ctx.fill();
+    ctx.fillStyle = CREAM; ctx.beginPath(); ctx.ellipse(0.25, 0.15, 0.42, 0.62, 0, 0, 6.3); ctx.fill();
+    ctx.fillStyle = CREAM; ctx.fillRect(0.05, 0.4, 0.22, 0.45); ctx.fillRect(0.4, 0.4, 0.22, 0.45);
+  } else {
+    // body, white belly, legs
+    ctx.fillStyle = FUR; ctx.beginPath(); ctx.ellipse(0, 0, 1.05, 0.55, 0, 0, 6.3); ctx.fill();
+    ctx.fillStyle = CREAM; ctx.beginPath(); ctx.ellipse(0.1, 0.22, 0.95, 0.32, 0, 0, 6.3); ctx.fill();
+    const legs = [[-0.75, 0], [-0.45, 1], [0.45, 2], [0.75, 3]];
+    for (const [lx, i] of legs) { const step = pose === "trot" ? Math.sin(t * 8 + phase + i * 1.6) * 0.12 : 0; ctx.fillStyle = CREAM; ctx.fillRect(lx - 0.13 + step, 0.45, 0.26, 0.42); }
+  }
+  // tail nub
+  ctx.save(); ctx.translate(-1.0, -0.25); ctx.rotate(wag); ctx.fillStyle = CREAM; ctx.beginPath(); ctx.ellipse(-0.12, -0.08, 0.26, 0.2, -0.5, 0, 6.3); ctx.fill(); ctx.fillStyle = FUR; ctx.beginPath(); ctx.ellipse(-0.08, -0.14, 0.18, 0.13, -0.5, 0, 6.3); ctx.fill(); ctx.restore();
+  // collar in the account colour
+  ctx.strokeStyle = collar; ctx.lineWidth = 0.13; ctx.beginPath(); ctx.ellipse(0.62, -0.3, 0.28, 0.4, -0.3, 0.3, 3.0); ctx.stroke();
+  // head (dips into the bowl while chewing)
+  const hx = pose === "sit" ? 0.35 : 0.95, hy = (pose === "sit" ? -0.95 : -0.55) + chew * 0.28, tilt = chew * 0.35;
+  ctx.save(); ctx.translate(hx, hy); ctx.rotate(tilt);
+  // ears
+  for (const [ex, rot] of [[-0.28, -0.35], [0.18, 0.15]]) {
+    ctx.save(); ctx.translate(ex, -0.38); ctx.rotate(rot);
+    ctx.fillStyle = FUR; ctx.beginPath(); ctx.moveTo(-0.2, 0.1); ctx.lineTo(0, -0.55); ctx.lineTo(0.22, 0.1); ctx.closePath(); ctx.fill();
+    ctx.fillStyle = PINK; ctx.beginPath(); ctx.moveTo(-0.1, 0.05); ctx.lineTo(0, -0.38); ctx.lineTo(0.12, 0.05); ctx.closePath(); ctx.fill();
+    ctx.restore();
+  }
+  ctx.fillStyle = FUR; ctx.beginPath(); ctx.arc(0, 0, 0.5, 0, 6.3); ctx.fill();
+  ctx.fillStyle = CREAM; ctx.beginPath(); ctx.ellipse(0.1, 0.02, 0.17, 0.5, 0, 0, 6.3); ctx.fill();          // blaze
+  ctx.fillStyle = CREAM; ctx.beginPath(); ctx.ellipse(0.38, 0.14, 0.3, 0.24, 0, 0, 6.3); ctx.fill();        // muzzle
+  ctx.fillStyle = FUR_DARK; ctx.beginPath(); ctx.ellipse(-0.1, 0.05, 0.16, 0.12, 0, 0, 6.3); ctx.fill();    // cheek patch
+  ctx.fillStyle = NOSE; ctx.beginPath(); ctx.ellipse(0.6, 0.08, 0.1, 0.08, 0, 0, 6.3); ctx.fill();          // nose
+  ctx.beginPath(); ctx.arc(0.18, -0.1, 0.06, 0, 6.3); ctx.fill();                                           // eye
+  ctx.fillStyle = CREAM; ctx.beginPath(); ctx.arc(0.2, -0.12, 0.02, 0, 6.3); ctx.fill();
+  ctx.strokeStyle = NOSE; ctx.lineWidth = 0.035; ctx.beginPath(); ctx.arc(0.45, 0.22, 0.12, 0.2, 1.4); ctx.stroke(); // smile
+  ctx.restore();
+  ctx.restore();
+}
+function drawBowl(n, cx, cy, c, col, t, tms) {
+  const rx = c * 0.3, ry = c * 0.13, depth = c * 0.16, pellets = Math.min(n.cpus_total || 0, 48);
+  const frac = n.cpus_total ? n.cpus_alloc / n.cpus_total : 0, out = n.state === "down" || n.state === "drain";
+  ctx.save(); ctx.translate(cx, cy);
+  if (out) ctx.rotate(0.45);
+  // bowl body
+  ctx.fillStyle = rgba(C.ink, 0.1); ctx.beginPath(); ctx.ellipse(0, depth, rx * 0.9, ry * 0.9, 0, 0, Math.PI); ctx.lineTo(-rx, 0); ctx.ellipse(0, 0, rx, ry, 0, Math.PI, 0, true); ctx.closePath(); ctx.fill();
+  ctx.fillStyle = rgba(col, out ? 0.35 : 0.85); ctx.beginPath(); ctx.ellipse(0, 0, rx, ry, 0, 0, 6.3); ctx.fill();   // rim, node state colour
+  ctx.fillStyle = rgba(C.bg, 0.55); ctx.beginPath(); ctx.ellipse(0, 0, rx * 0.84, ry * 0.8, 0, 0, 6.3); ctx.fill();  // inside
+  // kibble: one pellet per core, eaten ones gone; a crumb pops now and then while jobs chew
+  if (!out) {
+    const left = Math.round(pellets * (1 - frac));
+    for (let i = 0; i < pellets; i++) {
+      const u = unit(hash(n.name + "k" + i)), v = unit(hash(n.name + "v" + i)), rr = Math.sqrt(u) * 0.78, a = v * 6.283;
+      const px = Math.cos(a) * rx * rr, py = Math.sin(a) * ry * rr - (i < left ? 0 : 0);
+      if (i >= left) continue;
+      ctx.fillStyle = i % 3 ? FUR_DARK : FUR; ctx.beginPath(); ctx.ellipse(px, py - ry * 0.15, c * 0.028, c * 0.02, a, 0, 6.3); ctx.fill();
+    }
+    if (n.moons.length && !reduced) { const k = (t * 2 + unit(hash(n.name))) % 1; if (k < 0.3) { ctx.fillStyle = rgba(FUR_DARK, 1 - k / 0.3); ctx.beginPath(); ctx.arc(rx * 0.3, -ry - k * c * 0.3, c * 0.018, 0, 6.3); ctx.fill(); } }
+  } else {   // spilled
+    for (let i = 0; i < Math.min(pellets, 10); i++) { const u = unit(hash(n.name + "s" + i)); ctx.fillStyle = rgba(FUR_DARK, 0.6); ctx.beginPath(); ctx.arc(rx * 0.6 + u * rx * 0.9, ry + u * c * 0.12, c * 0.025, 0, 6.3); ctx.fill(); }
+  }
+  ctx.restore();
+}
+function drawKennel(t, tms) {
+  const K = L.kennel, S = cam.s, inv = 1 / S, P = PAL(), c = K.cell;
+  // floor
+  ctx.fillStyle = rgba(C.ink, 0.03); ctx.fillRect(-K.width / 2 - c * 0.3, K.top - c * 0.2, K.width + c * 0.6, K.bottom - K.top + c * 0.4);
+  for (const n of K.nodes) {
+    if (!vis(n.kx, n.ky, c)) continue;
+    const col = P.node(n), by = n.ky + c * 0.18;
+    drawBowl(n, n.kx, by, c, col, t, tms);
+    const cap = Math.max(n.cpus_total || 1, n.moons.reduce((a, m) => a + m.cpus, 0));
+    n.moons.forEach((m, i) => {
+      const j = m.job, side = i % 2 ? 1 : -1, depth = Math.floor(i / 2);
+      const size = c * 0.11 * (0.65 + 0.55 * Math.sqrt(m.cpus / cap)) / (1 + depth * 0.22);
+      let alpha = 1, pose = "eat", dx = 0, dy = 0;
+      const age = (tms - j.born) / 1000;
+      if (age < 2.5 && j.spawn) { pose = "trot"; const u = age / 2.5; dx = side * (1 - u) * c * 0.9; alpha = Math.min(1, u * 2); }
+      if (j.died) { const d = Math.min((tms - j.died) / 3500, 1); pose = "trot"; dx = -side * d * c * 1.2; dy = -d * c * 0.1; alpha = 1 - d; }
+      const x = n.kx + side * (c * 0.3 + size * 1.25) + dx, y = by - size * 0.35 - depth * size * 0.9 + dy;
+      drawCorgi(x, y, size, -side, t, unit(hash(j.id)) * 6.3, P.acct(j.account), pose, alpha);
+      if (size * S > 14 && !j.died) label(`${j.user} · ${Math.round(m.cpus)}c`, x, y, labelPx(11), rgba(C.ink, 0.9 * alpha), "center", "bottom", 0, -size * S * 1.3);
+    });
+    if (c * S > 44) label(n.name, n.kx, by, Math.min(13, Math.max(10, c * S * 0.1)), rgba(C.muted, 0.95), "center", "top", 0, c * S * 0.22);
+  }
+  // the waiting room: pending jobs sit along the bottom
+  const wy = K.bottom + c * 0.55, n = K.pending.length;
+  if (n) {
+    const gap = Math.min(c * 0.55, K.width / n), x0 = -gap * (n - 1) / 2, size = Math.min(c * 0.13, gap * 0.28);
+    K.pending.forEach((p, i) => { const ph = unit(hash(p.id)) * 6.3; drawCorgi(x0 + i * gap, wy - Math.max(0, Math.sin(t * 1.5 + ph * 3)) * (Math.sin(ph * 7) > 0.8 ? size * 0.3 : 0), size, i % 2 ? 1 : -1, t, ph, P.acct(p.account), "sit", 1); });
+    label(`${num(K.pendingTotal)} job${K.pendingTotal === 1 ? "" : "s"} waiting for a bowl${K.pendingTotal > n ? ` (showing ${n})` : ""}`, 0, wy, 13, rgba(C.muted, 0.95), "center", "top", 0, size * S * 1.1 + 6);
+  } else label("Nobody is waiting; every corgi has a bowl.", 0, wy, 13, rgba(C.muted, 0.95), "center", "middle");
+  label("Every node is a bowl with one kibble per core; every job is a corgi eating from it, wearing its account’s collar. Empty bowls are allocated, full bowls idle, tipped bowls drained or down.", 0, K.top, 13, rgba(C.muted, 0.95), "center", "bottom", 0, -c * 0.25 * S - 10);
+}
+// ------------------------------------------------------------ aquarium: every node is a reef of pellets, every job a fish nibbling it
+function drawFish(x, y, len, heading, col, t, phase, alpha, chomp) {
+  // len = body length; heading in radians (0 = facing right); chomp 0..1 opens the mouth
+  ctx.save(); ctx.translate(x, y); ctx.rotate(heading); ctx.scale(len, len); ctx.globalAlpha *= alpha;
+  const flap = Math.sin(t * 7 + phase) * 0.35, dark = rgba(C.ink, 0.55);
+  // tail: two lobes, flapping
+  ctx.fillStyle = rgba(col, 0.85); ctx.beginPath(); ctx.moveTo(-0.38, 0); ctx.lineTo(-0.62, -0.22 + flap * 0.3); ctx.lineTo(-0.55, 0); ctx.lineTo(-0.62, 0.22 + flap * 0.3); ctx.closePath(); ctx.fill();
+  // dorsal and belly fins
+  ctx.beginPath(); ctx.moveTo(-0.12, -0.16); ctx.quadraticCurveTo(0.02, -0.4, 0.14, -0.17); ctx.closePath(); ctx.fill();
+  ctx.beginPath(); ctx.moveTo(-0.02, 0.15); ctx.lineTo(-0.1 + flap * 0.1, 0.3); ctx.lineTo(0.1, 0.16); ctx.closePath(); ctx.fill();
+  // body: long oval, slightly tapered; mouth is a small notch cut from the nose
+  ctx.fillStyle = col; ctx.beginPath(); ctx.moveTo(0.42, 0); ctx.bezierCurveTo(0.42, -0.26, 0.05, -0.26, -0.4, -0.06); ctx.lineTo(-0.4, 0.06); ctx.bezierCurveTo(0.05, 0.26, 0.42, 0.26, 0.42, 0); ctx.closePath(); ctx.fill();
+  ctx.fillStyle = rgba(C.bg, 0.25); ctx.beginPath(); ctx.ellipse(0.0, 0.06, 0.3, 0.09, 0, 0, 6.3); ctx.fill();   // lighter belly
+  const open = 0.04 + chomp * 0.1;
+  ctx.fillStyle = dark; ctx.beginPath(); ctx.moveTo(0.43, 0); ctx.lineTo(0.3, -open); ctx.lineTo(0.3, open); ctx.closePath(); ctx.fill();   // mouth notch
+  ctx.fillStyle = C.bg; ctx.beginPath(); ctx.arc(0.24, -0.08, 0.055, 0, 6.3); ctx.fill();
+  ctx.fillStyle = dark; ctx.beginPath(); ctx.arc(0.255, -0.08, 0.03, 0, 6.3); ctx.fill();
+  // scales hint
+  ctx.strokeStyle = rgba(C.bg, 0.18); ctx.lineWidth = 0.02; for (let i = 0; i < 3; i++) { ctx.beginPath(); ctx.arc(-0.05 - i * 0.1, 0, 0.14, -1.1, 1.1); ctx.stroke(); }
+  ctx.restore();
+}
+function drawAquarium(t, tms) {
+  const K = L.kennel, A = L.aqua, S = cam.s, inv = 1 / S, P = PAL(), c = K.cell;
+  const left = -A.width / 2 - c * 0.4, top = K.top - c * 0.9, width = A.width + c * 0.8, height = K.bottom - K.top + c * 2.2;
+  // water
+  const water = ctx.createLinearGradient(0, top, 0, top + height);
+  water.addColorStop(0, rgba(dark ? "#2a4f6e" : "#9cc7dd", dark ? 0.35 : 0.45)); water.addColorStop(1, rgba(dark ? "#0f2235" : "#5f93b4", dark ? 0.55 : 0.5));
+  ctx.fillStyle = water; ctx.fillRect(left, top, width, height);
+  ctx.strokeStyle = rgba(C.ink, 0.2); ctx.lineWidth = 2 * inv; ctx.strokeRect(left, top, width, height);
+  // light shafts
+  for (let i = 0; i < 4; i++) { const sx = left + width * (0.15 + i * 0.22) + Math.sin(t * 0.2 + i) * 20; ctx.fillStyle = rgba("#ffffff", dark ? 0.03 : 0.08); ctx.beginPath(); ctx.moveTo(sx, top); ctx.lineTo(sx + 60, top); ctx.lineTo(sx + 160, top + height); ctx.lineTo(sx + 40, top + height); ctx.closePath(); ctx.fill(); }
+  // weeds along the floor
+  for (const w of A.weeds) {
+    ctx.strokeStyle = rgba(dark ? "#4f9d6a" : "#3f7f52", 0.55); ctx.lineWidth = Math.max(2 * inv, c * 0.03); ctx.lineCap = "round";
+    for (let k = -1; k <= 1; k++) {
+      ctx.beginPath(); ctx.moveTo(w.x + k * c * 0.05, top + height);
+      for (let seg = 1; seg <= 5; seg++) { const f = seg / 5; ctx.lineTo(w.x + k * c * 0.05 + Math.sin(t * 0.9 + w.seed * 6 + f * 3 + k) * f * c * 0.12, top + height - w.h * f * (1 - Math.abs(k) * 0.25)); }
+      ctx.stroke();
+    }
+  }
+  // reefs
+  for (const n of K.nodes) {
+    if (!vis(n.kx, n.ky, c)) continue;
+    const col = P.node(n), out = n.state === "down" || n.state === "drain", pellets = Math.min(n.cpus_total || 0, 48);
+    const frac = n.cpus_total ? n.cpus_alloc / n.cpus_total : 0, remain = out ? 0 : Math.round(pellets * (1 - frac));
+    // reef base glows with the node's state colour
+    const g = ctx.createRadialGradient(n.kx, n.ky, 0, n.kx, n.ky, c * 0.4); g.addColorStop(0, rgba(col, out ? 0.12 : 0.3)); g.addColorStop(1, rgba(col, 0));
+    ctx.fillStyle = g; ctx.beginPath(); ctx.arc(n.kx, n.ky, c * 0.4, 0, 6.3); ctx.fill();
+    ctx.fillStyle = rgba(C.ink, out ? 0.12 : 0.22); ctx.beginPath(); ctx.ellipse(n.kx, n.ky + c * 0.18, c * 0.22, c * 0.08, 0, 0, 6.3); ctx.fill();   // rock
+    if (out) { ctx.strokeStyle = rgba(col, 0.8); ctx.lineWidth = Math.max(1 * inv, c * 0.02); ctx.beginPath(); ctx.moveTo(n.kx - c * 0.1, n.ky - c * 0.1); ctx.lineTo(n.kx + c * 0.1, n.ky + c * 0.1); ctx.moveTo(n.kx + c * 0.1, n.ky - c * 0.1); ctx.lineTo(n.kx - c * 0.1, n.ky + c * 0.1); ctx.stroke(); }
+    for (let i = 0; i < remain; i++) {   // pellets in a tight cluster, bobbing a little
+      const u = unit(hash(n.name + "p" + i)), v = unit(hash(n.name + "q" + i)), rr = Math.sqrt(u) * c * 0.2, a = v * 6.283;
+      const px = n.kx + Math.cos(a) * rr, py = n.ky + Math.sin(a) * rr * 0.75 + Math.sin(t * 1.5 + u * 9) * c * 0.01;
+      ctx.fillStyle = rgba(col, 0.95); ctx.beginPath(); ctx.arc(px, py, c * 0.022, 0, 6.3); ctx.fill();
+    }
+    // fish: one per job on this node, circling the reef and nibbling
+    const cap = Math.max(n.cpus_total || 1, n.moons.reduce((a, m) => a + m.cpus, 0));
+    n.moons.forEach((m, i) => {
+      const j = m.job, ph = unit(hash(j.id + n.name)) * 6.3, dir = j.dir || 1;
+      const len = c * 0.2 * (0.5 + 0.7 * Math.sqrt(m.cpus / cap)), rx = c * 0.3 + i * c * 0.03, ry = c * 0.17 + i * c * 0.02;
+      const speed = (0.5 + 0.8 / Math.sqrt(i + 1)) * dir, a = ph + t * speed;
+      let x = n.kx + Math.cos(a) * rx, y = n.ky + Math.sin(a) * ry, alpha = 1;
+      const heading = Math.atan2(Math.cos(a) * ry * speed, -Math.sin(a) * rx * speed);
+      const age = (tms - j.born) / 1000;
+      if (age < 2.5 && j.spawn) { const u = age / 2.5; x += (1 - u) * (left - n.kx) * 0.5; alpha = Math.min(1, u * 2); }
+      if (j.died) { const d = Math.min((tms - j.died) / 3500, 1); y -= d * c * 1.2; alpha = 1 - d; }
+      const nibbling = Math.cos(a) * dir > 0.2 || Math.cos(a) * dir < -0.2;   // mouth works as it passes the pellets
+      drawFish(x, y, len, heading, P.acct(j.account), t, ph, alpha, nibbling ? Math.max(0, Math.sin(t * 9 + ph)) : 0.1);
+      if (len * S > 16 && !j.died) label(`${j.user} · ${Math.round(m.cpus)}c`, x, y, labelPx(11), rgba(C.ink, 0.9 * alpha), "center", "bottom", 0, -len * S * 0.35 - 2);
+    });
+    if (c * S > 44) label(n.name, n.kx, n.ky, Math.min(13, Math.max(10, c * S * 0.1)), rgba(C.muted, 0.95), "center", "top", 0, c * S * 0.28);
+  }
+  // bubbles
+  if (!reduced) for (const b of A.bubbles) {
+    const life = (t * b.speed / height + b.seed) % 1, by = top + height - life * height, bx = b.x + Math.sin(t * 2 + b.seed * 20) * 4;
+    ctx.strokeStyle = rgba("#ffffff", (dark ? 0.35 : 0.6) * (1 - life * 0.6)); ctx.lineWidth = 0.8 * inv; ctx.beginPath(); ctx.arc(bx, by, b.r * (1 + life), 0, 6.3); ctx.stroke();
+  }
+  // the waiting school: pending jobs swim in formation along the top of the tank
+  const n = A.school.length;
+  if (n) {
+    const sx0 = left + width * 0.5, sy = top + c * 0.5, len = Math.min(c * 0.12, width / n * 0.9);
+    A.school.forEach((p, i) => { const ph = unit(hash(p.id)) * 6.3, col = i % 2 ? 1 : -1; const x = sx0 + (i - n / 2) * (width * 0.85 / n) + Math.sin(t * 0.6 + ph) * c * 0.1, y = sy + col * c * 0.12 + Math.sin(t * 1.3 + ph * 2) * c * 0.06; drawFish(x, y, len, Math.sin(t * 0.6 + ph) * 0.15, P.acct(p.account), t, ph, 0.9, 0.1); });
+    label(`${num(A.pendingTotal)} job${A.pendingTotal === 1 ? "" : "s"} waiting to be fed${A.pendingTotal > n ? ` (showing ${n})` : ""}`, 0, sy, 12, rgba(C.muted, 0.95), "center", "top", 0, c * 0.2 * S + 4);
+  }
+  label("Every node is a reef with one pellet per core; every job is a fish in its account’s colour nibbling that reef. A bare reef is fully allocated, a full one idle, a crossed one drained or down.", 0, top + height, 13, rgba(C.ink, 0.8), "center", "bottom", 0, -10);
+}
+// ------------------------------------------------------------ waits: how long jobs sat in the queue, by whatever you group them
+let waitsEnteredAt = 0;
+function drawWaits(t, tms) {
+  const Wt = L.waits, S = cam.s, inv = 1 / S, P = PAL();
+  if (!Wt.cols.length) { label("No queue waits to show yet: sacct needs finished jobs in the window, or something must be pending.", 0, 0, 15, rgba(C.muted, 0.9), "center", "middle"); return; }
+  const since = (tms - waitsEnteredAt) / 1000;
+  for (const m of Wt.marks) {
+    ctx.strokeStyle = rgba(C.ink, 0.1); ctx.lineWidth = 1 * inv; ctx.setLineDash([2 * inv, 6 * inv]); ctx.beginPath(); ctx.moveTo(-Wt.ww, m.y); ctx.lineTo(Wt.ww, m.y); ctx.stroke(); ctx.setLineDash([]);
+    label(fmtDur(m.w), -Wt.ww, m.y, 11, rgba(C.muted, 0.9), "right", "middle", -8, 0);
+  }
+  label("waited", -Wt.ww, Wt.top, 12, rgba(C.muted, 0.95), "right", "bottom", -8, -4);
+  const cw = Wt.cols[0].w * S, fs = Math.min(16, Math.max(11, cw * 0.13)), roomy = cw > 95, every = cw > 48 ? 1 : cw > 24 ? 2 : 4;
+  Wt.cols.forEach((c, ci) => {
+    ctx.strokeStyle = rgba(C.ink, 0.08); ctx.lineWidth = 1 * inv; ctx.beginPath(); ctx.moveTo(c.x - c.w / 2, Wt.top - 10); ctx.lineTo(c.x - c.w / 2, Wt.top + Wt.h + 10); ctx.stroke();
+    if (ci % every === 0) label(c.name, c.x, Wt.top, fs, rgba(C.ink, 0.95), "center", "bottom", 0, roomy ? -22 : -8);
+    if (roomy) label(`${num(c.n)} job${c.n === 1 ? "" : "s"}${c.pending ? ", " + num(c.pending) + " still waiting" : ""}`, c.x, Wt.top, 11, rgba(C.muted, 0.95), "center", "bottom", 0, -8);
+    // the dots: each job's wait, falling into place when the view opens
+    for (const d of c.dots) {
+      const drop = reduced ? 1 : Math.min(1, Math.max(0, (since - d.delay * 0.8) / 0.9)), e = 1 - Math.pow(1 - drop, 3);
+      const y = lerp(Wt.top - 40, d.y, e) + Math.sin(t * 0.8 + d.seed * 9) * 1.2, x = d.x + Math.sin(t * 0.5 + d.seed * 7) * 1.5;
+      if (!vis(x, y, d.r * 2)) continue;
+      const col = P.acct(d.j.account);
+      if (d.j.pendingNow) { const pulse = 1 + 0.25 * Math.sin(t * 3 + d.seed * 6); ctx.strokeStyle = rgba(col, 0.9 * e); ctx.lineWidth = Math.max(0.8 * inv, 0.9); ctx.beginPath(); ctx.arc(x, y, d.r * pulse, 0, 6.3); ctx.stroke(); }
+      else { ctx.fillStyle = rgba(col, 0.7 * e); ctx.beginPath(); ctx.arc(x, y, d.r, 0, 6.3); ctx.fill(); }
+      d.sx = x; d.sy = y;
+    }
+    // median bar and p90 tick
+    if (c.ym != null && since > 0.9) {
+      ctx.strokeStyle = rgba(C.ink, 0.9); ctx.lineWidth = Math.max(2 * inv, 2.5); ctx.lineCap = "round"; ctx.beginPath(); ctx.moveTo(c.x - c.w * 0.4, c.ym); ctx.lineTo(c.x + c.w * 0.4, c.ym); ctx.stroke();
+      if (roomy) label(`median ${fmtDur(c.median)}`, c.x + c.w * 0.42, c.ym, 11, rgba(C.ink, 0.9), "left", "middle", 4, 0);
+      if (c.y90 != null) { ctx.strokeStyle = rgba(C.ink, 0.5); ctx.lineWidth = 1.2 * inv; ctx.setLineDash([3 * inv, 3 * inv]); ctx.beginPath(); ctx.moveTo(c.x - c.w * 0.3, c.y90); ctx.lineTo(c.x + c.w * 0.3, c.y90); ctx.stroke(); ctx.setLineDash([]); if (roomy) label(`p90 ${fmtDur(c.p90)}`, c.x + c.w * 0.32, c.y90, 10, rgba(C.muted, 0.95), "left", "middle", 4, 0); }
+    }
+  });
+  if (!roomy) { // a connected median line reads better than many bars when columns are narrow
+    ctx.strokeStyle = rgba(C.ink, 0.6); ctx.lineWidth = 1.2 * inv; ctx.beginPath(); let started = false;
+    for (const c of Wt.cols) { if (c.ym == null) continue; started ? ctx.lineTo(c.x, c.ym) : ctx.moveTo(c.x, c.ym); started = true; } ctx.stroke();
+  }
+  ctx.strokeStyle = rgba(C.ink, 0.08); ctx.beginPath(); ctx.moveTo(Wt.ww, Wt.top - 10); ctx.lineTo(Wt.ww, Wt.top + Wt.h + 10); ctx.stroke();
+  const dimName = { partition: "partition", cores: "cores requested", gpus: "GPUs requested", gputype: "GPU type", user: "user (the 14 with the most jobs)", hour: "hour of submission" }[cfg.waitDim];
+  label(`Queue wait of every job that started in the last ${snap.window_hours} h, by ${dimName}: a dot per job, higher is longer (log scale). Rings are jobs still waiting, so their wait can only grow. Bars are the median and p90 of finished jobs.`, 0, Wt.top + Wt.h, 13, rgba(C.muted, 0.95), "center", "top", 0, 24);
+}
+// ------------------------------------------------------------ cortex: the cluster as a nervous system
+function drawCortex(t, tms) {
+  const G = L.cortex, S = cam.s, inv = 1 / S, P = PAL();
+  if (!G.verts.length) { label("Nothing to wire up yet.", 0, 0, 15, rgba(C.muted, 0.9), "center", "middle"); return; }
+  if (!reduced) stepCortex(G, 2);
+  // axons with travelling impulses
+  for (const e of G.edges) {
+    const a = e.a.o, b = e.b.o, h = hash(e.a.o.gid + e.b.o.gid), mx = (a.gx + b.gx) / 2, my = (a.gy + b.gy) / 2, dx = b.gx - a.gx, dy = b.gy - a.gy, len = Math.hypot(dx, dy) || 1;
+    const bend = (unit(h) - 0.5) * len * 0.5, cx = mx - dy / len * bend, cy = my + dx / len * bend;
+    const col = e.kind === "runs" ? e.a.col : e.b.col, runs = e.kind === "runs";
+    ctx.strokeStyle = rgba(col, runs ? 0.28 : 0.1); ctx.lineWidth = (runs ? 0.9 : 0.6) * Math.max(inv, 0.5);
+    ctx.beginPath(); ctx.moveTo(a.gx, a.gy); ctx.quadraticCurveTo(cx, cy, b.gx, b.gy); ctx.stroke();
+    if (reduced) continue;
+    // impulse: nodes under load fire often, feature links murmur
+    const node = runs ? e.b.o : null, rate = runs ? 0.25 + (node.cpus_total && node.load != null ? Math.min(node.load / node.cpus_total, 1.5) : 0.5) * 0.9 : 0.12;
+    const period = 1 / rate, ph = ((t + unit(h >> 3) * period) % period) / period, u = runs ? ph : 1 - ph;
+    const px = (1 - u) * (1 - u) * a.gx + 2 * (1 - u) * u * cx + u * u * b.gx, py = (1 - u) * (1 - u) * a.gy + 2 * (1 - u) * u * cy + u * u * b.gy;
+    const g = ctx.createRadialGradient(px, py, 0, px, py, 4); g.addColorStop(0, rgba(col, 0.95)); g.addColorStop(1, rgba(col, 0));
+    ctx.fillStyle = g; ctx.beginPath(); ctx.arc(px, py, 4, 0, 6.3); ctx.fill();
+  }
+  // neurons: soma, dendrite stubs, a flash when something just changed
+  for (const v of G.verts) {
+    const o = v.o, x = o.gx, y = o.gy; if (!vis(x, y, v.r * 4)) continue;
+    const dim = v.kind === "node" && (o.state === "idle" || o.state === "down" || o.state === "drain");
+    const fresh = v.kind === "node" ? (tms - o.changedAt) / 1500 : v.kind === "job" ? (tms - o.born) / 1500 : 9;
+    const flash = fresh < 1 ? 1 - fresh : 0, r = v.r * (1 + flash * 0.8), col = v.col;
+    const seed = hash(o.gid), arms = v.kind === "hub" ? 7 : 5;
+    ctx.strokeStyle = rgba(col, dim ? 0.25 : 0.55); ctx.lineWidth = 0.7 * Math.max(inv, 0.6); ctx.lineCap = "round";
+    for (let i = 0; i < arms; i++) {
+      const a = unit((seed + i * 2654435761) >>> 0) * 6.283, l = r * (1.6 + unit((seed >> 2) + i) * 1.4), sway = Math.sin(t * 0.7 + i + unit(seed) * 6) * 0.08;
+      const ex = x + Math.cos(a + sway) * l, ey = y + Math.sin(a + sway) * l;
+      ctx.beginPath(); ctx.moveTo(x + Math.cos(a) * r * 0.8, y + Math.sin(a) * r * 0.8); ctx.lineTo(ex, ey); ctx.lineTo(ex + Math.cos(a + 0.6) * l * 0.35, ey + Math.sin(a + 0.6) * l * 0.35); ctx.moveTo(ex, ey); ctx.lineTo(ex + Math.cos(a - 0.6) * l * 0.3, ey + Math.sin(a - 0.6) * l * 0.3); ctx.stroke();
+    }
+    const g = ctx.createRadialGradient(x, y, 0, x, y, r * 2.2); g.addColorStop(0, rgba(col, dim ? 0.3 : 0.9)); g.addColorStop(0.45, rgba(col, dim ? 0.12 : 0.45)); g.addColorStop(1, rgba(col, 0));
+    ctx.fillStyle = g; ctx.beginPath(); ctx.arc(x, y, r * 2.2, 0, 6.3); ctx.fill();
+    ctx.fillStyle = rgba(col, dim ? 0.5 : 1); ctx.beginPath(); ctx.arc(x, y, r * (0.85 + 0.1 * Math.sin(t * 2 + unit(seed) * 6)), 0, 6.3); ctx.fill();
+    if (v.kind === "hub") { ctx.fillStyle = rgba(C.bg, 0.6); ctx.beginPath(); ctx.arc(x, y, r * 0.35, 0, 6.3); ctx.fill(); }
+    if (v.kind === "hub" || (S > 1.6 && v.kind === "node") || (S > 2.6 && v.kind === "job"))
+      label(v.kind === "hub" ? `${o.name}` : v.kind === "node" ? o.name : `${o.user} · ${o.cpus}c`, x, y + r * 1.2, v.kind === "hub" ? Math.min(16, 12 + r * S * 0.1) : labelPx(11), rgba(C.ink, v.kind === "hub" ? 0.95 : 0.85), "center", "top", 0, 4);
+    if (v.kind === "hub") label(`${o.hkind} · ${o.count} job${o.count === 1 ? "" : "s"}`, x, y + r * 1.2, 11, rgba(C.muted, 0.95), "center", "top", 0, 22);
+  }
+  label(`Every node and running job is a neuron. Jobs wire to the nodes they run on and to their partition, account and GPU type (the ringed neurons).`, G.bounds.x, G.bounds.y, 13, rgba(C.muted, 0.95), "right", "top", 0, 12);
+  label(`Impulses travel faster along nodes under heavier load. ${G.verts.filter(v => v.kind === "node").length} nodes, ${G.verts.filter(v => v.kind === "job").length} jobs.`, G.bounds.x, G.bounds.y, 13, rgba(C.muted, 0.95), "right", "top", 0, 30);
+}
+requestAnimationFrame(draw);
+
+// ------------------------------------------------------------ text panels
+const HINTS = {
+  islands: "Scroll to zoom, drag to pan, click a node to visit it. Zoom into a node and its jobs become moons.",
+  planets: "Every node is a planet; its jobs are moons. Click one to visit it, 0 to come back.",
+  tide: "Core-hours delivered per hour across the window, newest at the right. Hover a column for its numbers.",
+  accounts: "Who holds the machine right now. Click an account to zoom in on its jobs.",
+  queue: "What is waiting, by partition and how long. Hover a drop for the job.",
+  aquarium: "Every node is a reef, every job a fish nibbling it. Click a reef to visit it.",
+  waits: "How long jobs waited in the queue. Pick a grouping above; hover a dot for the job.",
+  cortex: "The cluster as a nervous system. Hover a neuron; click a node to visit it. It settles as you watch.",
+  kennel: "Woof. Every node is a bowl, every job a corgi. Click a bowl to visit it.",
+};
+function renderCaption() {
+  const s = snap.summary;
+  document.getElementById("title").textContent = `${snap.cluster}${snap.scope === "me" ? ", your jobs" : ""}`;
+  const parts = [`${pct(s.utilization)} of ${num(s.cpus_total)} cores allocated`];
+  parts.push(s.pending ? `${num(s.pending)} jobs waiting, median ${fmtDur(s.median_wait_s)}` : "nothing waiting");
+  if (s.jobs_failed) parts.push(`${num(s.jobs_failed)} failed in ${snap.window_hours} h`);
+  document.getElementById("sub").innerHTML = parts.join(" · ") + (demo ? " <em>(demo data, no Slurm here)</em>" : "");
+  document.getElementById("hint").textContent = HINTS[cfg.view];
+}
+const row = (k, v, m) => `<tr${m ? ` data-m="${m}"` : ""}><td>${k}</td><td>${v}</td></tr>`;
+const esc = (x) => String(x).replace(/&/g, "&amp;").replace(/</g, "&lt;");
+const SINFO = "sinfo -N -h -o '%N|%P|%T|%C|%O|%m|%G'", SQUEUE = "squeue -h -a -o '%i|%P|%u|%a|%T|%C|%D|%S|%V|%l|%r|%b|%N'";
+const SACCT = (w) => `sacct -a -n -P -S now-${w}hours -E now --state=CD,F,TO,OOM,CA,NF,DL,PR -o JobID,User,Account,Partition,State,AllocCPUS,NNodes,ReqMem,MaxRSS,Elapsed,TotalCPU,Start,End,Submit,ReqTRES`;
+const METHODS = (w) => [
+  { id: "util", title: "Cores allocated and utilization", source: SINFO,
+    logic: ["<code>%C</code> is Slurm’s <code>allocated/idle/other/total</code> CPU count per node. Utilization = Σ allocated ÷ Σ total across nodes.",
+            "<code>sinfo -N</code> prints a node once per partition it belongs to; nodes are de-duplicated by name so shared nodes are counted once (their partition list is kept for hover and the Queue view).",
+            "“Allocated” means Slurm has assigned the core to a job, not that the core is busy: that distinction is what the efficiency numbers are for."],
+    check: "sinfo -N -h -o '%N|%C' | sort -u | awk -F'[|/]' '{a+=$2; t+=$5} END {printf \"%d/%d = %.1f%%\\n\", a, t, 100*a/t}'" },
+  { id: "state", title: "Node states (busy, partly, idle, drained, down)", source: SINFO,
+    logic: ["<code>%T</code> is the node state word. Trailing flags (<code>*</code> not responding, <code>~</code> powered down, <code>#</code> powering up, <code>$</code> reservation, <code>@</code> reboot pending) are stripped before classifying.",
+            "allocated/completing → busy; mixed → partly; idle/planned/reserved → idle; drain*/draining → drained; down/fail*/error/no_respond → down; anything else → other."],
+    check: "sinfo -N -h -o '%T' | sed 's/[*~#$@]//' | sort | uniq -c" },
+  { id: "load", title: "Node load (the breathing)", source: SINFO,
+    logic: ["<code>%O</code> is the node’s 1-minute CPU load average as reported by slurmd. Pulse rate uses load ÷ total cores, so a 64-core node at load 61 breathes fast and an allocated-but-idle node breathes slowly."] },
+  { id: "jobs", title: "Running and pending jobs", source: SQUEUE,
+    logic: ["RUNNING and COMPLETING rows are running; PENDING, SUSPENDED, REQUEUED and RESV_DEL_HOLD rows are pending.",
+            "A pending job array prints as one collapsed row like <code>1234_[0-99]</code>; it counts as 100 jobs and 100 × its per-task CPUs toward pending cores.",
+            "Only jobs the caller may see are returned: with <code>PrivateData=jobs</code> in slurm.conf this is just your own."],
+    check: "squeue -h -a -o '%T' | sort | uniq -c" },
+  { id: "wait", title: "Median wait of pending jobs", source: SQUEUE,
+    logic: ["For each pending row, wait = now − <code>%V</code> (SubmitTime). The median is the middle value; arrays count once here, since all tasks share a submit time.",
+            "This is a snapshot of what is waiting now, not how long jobs usually wait: see the Waits tab, whose waits are measured on jobs that actually started."] },
+  { id: "corehours", title: `Core-hours delivered in the last ${w} h`, source: SACCT(w),
+    logic: ["For every job that ended in the window (job rows only, steps ignored): core-seconds = <code>Elapsed</code> × <code>AllocCPUS</code>, summed and divided by 3600.",
+            "For the hourly rings and the Tide, each job’s core-seconds are spread across the hour buckets it overlaps, so a 6-hour job contributes to six rings. Currently running jobs contribute from their <code>squeue</code> start time to now.",
+            "This is allocated time. A job holding 64 cores and using one still delivers 64 core-hours here; its efficiency is where that shows."],
+    check: `sacct -a -n -P -X -S now-${w}hours -E now --state=CD,F,TO,OOM,NF -o AllocCPUS,ElapsedRaw | awk -F'|' '{s+=$1*$2} END {printf \"%.0f core-hours\\n\", s/3600}'` },
+  { id: "finished", title: "Jobs finished, failed, timed out, OOM", source: SACCT(w),
+    logic: ["Finished = job rows with End in the window in states COMPLETED, FAILED, TIMEOUT, OUT_OF_MEMORY, CANCELLED, NODE_FAIL, DEADLINE, PREEMPTED. <code>CANCELLED by 1234</code> is read as CANCELLED.",
+            "“Failed” on the rings and in the panel counts FAILED, OUT_OF_MEMORY, TIMEOUT and NODE_FAIL; cancellations are not failures.",
+            "Sparks fire for failures whose End is within the last 10 minutes."],
+    check: `sacct -a -n -P -X -S now-${w}hours -E now -o State | sed 's/ by .*//' | sort | uniq -c` },
+  { id: "cpueff", title: "CPU efficiency", source: SACCT(w),
+    logic: ["Per job: efficiency = <code>TotalCPU</code> ÷ (<code>Elapsed</code> × <code>AllocCPUS</code>), capped at 100%. <code>TotalCPU</code> is user+system CPU time summed over every task of the job, so a 64-core job that kept one core busy scores about 1.6%. This is the same formula <code>seff</code> prints as “CPU Efficiency”.",
+            "The panel’s mean is unweighted across finished jobs; a ring’s roughness uses the mean of the jobs that ended in that hour. Jobs with zero elapsed time are skipped.",
+            "Weighting by core-hours would answer a different question (how much of the allocated machine did work); ask if you want both."],
+    check: "seff <jobid>        # or:\nsacct -j <jobid> -X -P -o JobID,AllocCPUS,Elapsed,TotalCPU" },
+  { id: "memeff", title: "Memory efficiency", source: SACCT(w),
+    logic: ["Per job: efficiency = max <code>MaxRSS</code> over the job’s steps ÷ requested memory. <code>MaxRSS</code> is only reported on step rows (<code>.batch</code>, <code>.0</code>, …), so steps are read and the largest is kept.",
+            "<code>ReqMem</code> is normalised to MB: <code>16G</code> → 16384; an old-style <code>4Gc</code> (per core) is multiplied by AllocCPUS, <code>8Gn</code> (per node) by NNodes.",
+            "Caveat: <code>MaxRSS</code> is the peak of one task on one node, so for multi-node jobs this understates total use. Memory efficiency is best read for single-node jobs, which is why most OOM stories are there."],
+    check: "sacct -j <jobid> -P -o JobID,ReqMem,MaxRSS,NNodes,AllocCPUS" },
+  { id: "qwait", title: "Queue wait (Waits tab)", source: SACCT(w),
+    logic: ["For every job that started in the window: wait = <code>Start</code> − <code>Submit</code>. Jobs still pending are shown as rings at now − <code>SubmitTime</code>, a lower bound.",
+            "Groupings: cores and GPUs are binned from <code>AllocCPUS</code> and <code>ReqTRES</code>; GPU type is the <code>gres/gpu:&lt;type&gt;</code> entry in <code>ReqTRES</code> (squeue <code>%b</code> for pending jobs). Jobs requesting an untyped <code>gpu:N</code> land in “GPU, type unknown”.",
+            "Median and p90 use finished jobs only. Hour of submission uses this browser’s time zone."],
+    check: "sacct -j <jobid> -X -P -o JobID,Submit,Start,ReqTRES" },
+  { id: "gpus", title: "GPU counts and types", source: SINFO + "\n" + SQUEUE,
+    logic: ["Node GPUs come from <code>%G</code> (GRES), e.g. <code>gpu:a100:4(S:0-1)</code> → 4 × a100. Job GPUs come from <code>%b</code> (TRES per node) or <code>ReqTRES</code>, e.g. <code>gres/gpu:a100=2</code>.",
+            "TRES lists carry both a generic <code>gres/gpu=2</code> and a typed <code>gres/gpu:a100=2</code> for the same GPUs; typed counts are summed and the generic count is used as a floor, never added, so 2 GPUs do not read as 4."] },
+  { id: "moons", title: "Which jobs are on which node (moons, fish, corgis, wires)", source: SQUEUE,
+    logic: ["<code>%N</code> is the job’s node list, e.g. <code>c[001-003,010]</code>, expanded to names. A job appears on every node it lists.",
+            "Per-node core share is <code>%C</code> ÷ number of nodes, an even split. Slurm does not expose the per-node split in <code>squeue</code>; <code>scontrol show job -d</code> does, at a higher cost per poll."],
+    check: "scontrol show job -d <jobid> | grep -E 'Nodes=|CPU_IDs'" },
+];
+function workedExample() {
+  const ok = (x) => x.cpu_eff != null && x.mem_eff != null && x.totalcpu_s && x.elapsed_s && x.reqmem_mb && x.maxrss_mb;
+  const j = (snap.recent || []).find(x => ok(x) && x.elapsed_s >= 600 && x.cpus > 1) || (snap.recent || []).find(ok);
+  if (!j) return "";
+  const coreS = j.elapsed_s * j.cpus;
+  return `<details open><summary>Worked example from this snapshot: job ${esc(j.id)} (${esc(j.user)}, ${esc(j.partition)})</summary>
+    <p class="formula">CPU: TotalCPU ${num(j.totalcpu_s)} s ÷ (Elapsed ${num(j.elapsed_s)} s × ${j.cpus} cores = ${num(coreS)} core-s) = ${pct(j.cpu_eff)}</p>
+    <p class="formula">Memory: MaxRSS ${num(j.maxrss_mb)} MB ÷ ReqMem ${num(j.reqmem_mb)} MB = ${pct(j.mem_eff)}</p>
+    ${j.wait_s != null ? `<p class="formula">Queue wait: Start − Submit = ${fmtDur(j.wait_s)}</p>` : ""}
+    <p class="formula">Core-hours: ${num(coreS)} ÷ 3600 = ${j.core_hours < 10 ? j.core_hours.toFixed(2) : num(j.core_hours)}</p>
+    <p>Check it:</p><pre>seff ${esc(j.id)}\nsacct -j ${esc(j.id)} -P -o JobID,State,AllocCPUS,Elapsed,TotalCPU,ReqMem,MaxRSS,Submit,Start,End</pre></details>`;
+}
+function renderMethods() {
+  const w = snap.window_hours;
+  document.getElementById("methods").innerHTML = workedExample() + METHODS(w).map(m => `<details id="m-${m.id}"><summary>${m.title}</summary>
+    ${m.logic.map(l => `<p>${l}</p>`).join("")}
+    <p class="how">Source command</p><pre>${esc(m.source)}</pre>
+    ${m.check ? `<p class="how">Check it yourself</p><pre>${esc(m.check)}</pre>` : ""}</details>`).join("");
+  const ran = snap.commands || [];
+  document.getElementById("ran").innerHTML = ran.length ? ran.map(c => `<pre>${esc(c.command)}</pre><p class="ran">${c.error ? `<span class="bad">failed: ${esc(c.error)}</span>` : `<span class="ok">ok</span>`} · ${num(c.rows)} rows · ${c.seconds} s</p>`).join("")
+    : `<p class="how">${demo ? "Demo data: no Slurm commands were run. On a cluster this lists each sinfo, squeue and sacct call with its row count, exit status and duration." : "No commands recorded."}</p>`;
+  for (const tr of document.querySelectorAll("#panel tr[data-m]")) tr.querySelector("td").addEventListener("click", () => { const d = document.getElementById("m-" + tr.dataset.m); if (d) { d.open = true; d.scrollIntoView({ behavior: "smooth", block: "start" }); } });
+}
+function renderPanel() {
+  const s = snap.summary, st = s.nodes_by_state || {}, P = PAL();
+  document.getElementById("now").innerHTML =
+    row("Cores allocated", `${num(s.cpus_alloc)} / ${num(s.cpus_total)}`, "util") + row("Nodes busy / partly / idle", `${st.allocated || 0} / ${st.mixed || 0} / ${st.idle || 0}`, "state") +
+    row("Nodes drained or down", `${(st.drain || 0) + (st.down || 0)}`, "state") + row("Running jobs", num(s.running), "jobs") + row("Pending jobs", num(s.pending), "jobs") + row("Median wait", fmtDur(s.median_wait_s), "wait") + row("Active users", num(s.users_active), "jobs");
+  document.getElementById("parts").innerHTML = (s.partitions || []).map(p => row(p.name, `${p.nodes} nodes, ${pct(p.cpus_total ? p.cpus_alloc / p.cpus_total : null)} busy`)).join("");
+  document.getElementById("winhead").textContent = `Last ${snap.window_hours} hours`;
+  document.getElementById("win").innerHTML =
+    row("Core-hours delivered", num(s.core_hours_window), "corehours") + row("Jobs finished", num(s.jobs_finished), "finished") + row("Failed, timed out, OOM", `${num(s.jobs_failed)} (${pct(s.jobs_finished ? s.jobs_failed / s.jobs_finished : null)})`, "finished") +
+    row("Mean CPU efficiency", pct(s.mean_cpu_eff), "cpueff") + row("Mean memory efficiency", pct(s.mean_mem_eff), "memeff");
+  document.getElementById("acct").innerHTML = (s.top_accounts || []).map(a => `<tr><td><span class="sw" style="background:${P.acct(a.account)}"></span>${a.account || "—"}</td><td>${num(a.cpus)} cores</td></tr>`).join("") || row("None running", "");
+  document.getElementById("legend").innerHTML = P.legend() + `
+    <p class="how"><span class="sw" style="background:${P.pending()}"></span>The fine haze around the islands is pending work, one speck per waiting job. New jobs are born out of it; finished ones dissolve.</p>
+    <p class="how">Outer rings are hours of history, newest outermost. Thick rings were busy hours; rough rings were inefficient ones. <span class="sw" style="background:${P.fail()}"></span>Flecks are jobs that failed, timed out or ran out of memory.</p>
+    <p class="how">Tide spreads the same history out as a landscape; Accounts shows who holds the machine; Queue shows what is waiting and for how long.</p>`;
+  renderMethods();
+}
+function renderChrome() {
+  document.getElementById("kenneltab").hidden = !cfg.kennel; document.getElementById("kennelopt").hidden = !cfg.kennel;
+  document.getElementById("dims").hidden = cfg.view !== "waits";
+  for (const b of document.querySelectorAll("#dims button")) b.setAttribute("aria-pressed", b.dataset.dim === cfg.waitDim);
+  for (const b of document.querySelectorAll("#tabs button")) b.setAttribute("aria-selected", b.dataset.view === cfg.view);
+  document.getElementById("viewsel").value = cfg.view; document.getElementById("groupsel").value = cfg.group;
+  document.getElementById("themesel").value = cfg.theme; document.getElementById("palsel").value = cfg.palette;
+  document.getElementById("theme").textContent = "Theme: " + ({ "": "System", light: "Light", dark: "Dark" })[cfg.theme];
+  document.getElementById("palette").textContent = cfg.palette === "rainbow" ? "Rainbow" : "Dusk";
+}
+
+// ------------------------------------------------------------ interaction
+const panel = document.getElementById("panel"), numbersBtn = document.getElementById("numbers");
+function toggleNumbers() { const open = panel.classList.toggle("open"); numbersBtn.setAttribute("aria-pressed", open); numbersBtn.textContent = (open ? "Hide" : "Show") + " numbers (R)"; }
+function setView(v) { if (!openViews().includes(v)) return; cfg.view = v; save(); resetView(); renderChrome(); layout(); if (snap) renderCaption(); tip.style.display = "none"; if (v === "waits") waitsEnteredAt = nowMs(); }
+function setDim(d) { if (!DIMS.includes(d)) return; cfg.waitDim = d; save(); renderChrome(); layout(); waitsEnteredAt = nowMs(); }
+for (const b of document.querySelectorAll("#dims button")) b.addEventListener("click", () => setDim(b.dataset.dim));
+function setGroup(g) { cfg.group = g; save(); renderChrome(); layout(); }
+function setTheme(th) { cfg.theme = th; save(); applyTheme(); }
+function setPalette(p) { cfg.palette = p; save(); applyTheme(); }
+numbersBtn.addEventListener("click", toggleNumbers);
+for (const b of document.querySelectorAll("#tabs button")) b.addEventListener("click", () => setView(b.dataset.view));
+document.getElementById("viewsel").addEventListener("change", (e) => setView(e.target.value));
+document.getElementById("groupsel").addEventListener("change", (e) => setGroup(e.target.value));
+document.getElementById("themesel").addEventListener("change", (e) => setTheme(e.target.value));
+document.getElementById("palsel").addEventListener("change", (e) => setPalette(e.target.value));
+document.getElementById("theme").addEventListener("click", () => setTheme(({ "": "light", light: "dark", dark: "" })[cfg.theme]));
+document.getElementById("palette").addEventListener("click", () => setPalette(cfg.palette === "dusk" ? "rainbow" : "dusk"));
+document.getElementById("reset").addEventListener("click", resetView);
+document.getElementById("corgibtn").addEventListener("click", () => cfg.kennel && cfg.view === "kennel" ? setView("islands") : unlockKennel());
+document.getElementById("full").addEventListener("click", () => document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen());
+addEventListener("keydown", (e) => {
+  if (e.target.tagName === "SELECT" || e.metaKey || e.ctrlKey) return;
+  const k = e.key.toLowerCase();
+  if (k.length === 1 && "corgi".startsWith((typed + k).slice(-5)) && (typed + k).slice(-5).length > 1) { secret(k); return; }   // mid-word: don't fire shortcuts
+  if (k === "r") toggleNumbers(); else if (k === "f") document.getElementById("full").click();
+  else if (k === "v") { const vs = openViews(); setView(vs[(vs.indexOf(cfg.view) + 1) % vs.length]); }
+  else if (k === "t") document.getElementById("theme").click(); else if (k === "p") document.getElementById("palette").click();
+  else if (k === "0" || k === "escape") resetView();
+  else if (k >= "1" && k <= "9") setView(VIEWS[+k - 1]);
+  else if (k === "+" || k === "=") zoomAt(W / 2, H / 2, 1.4); else if (k === "-") zoomAt(W / 2, H / 2, 1 / 1.4);
+  secret(k);
+});
+// easter egg: type c-o-r-g-i anywhere
+function secret(k) {
+  if (k.length !== 1) return;
+  typed = (typed + k).slice(-5);
+  if (typed === "corgi") { typed = ""; unlockKennel(); }
+}
+function unlockKennel() {
+  const first = !cfg.kennel; cfg.kennel = true; save(); renderChrome(); setView("kennel");
+  const toast = document.getElementById("toast"); toast.textContent = first ? "Woof! The Kennel is open." : "Woof!"; toast.classList.add("show"); setTimeout(() => toast.classList.remove("show"), 2600);
+}
+canvas.addEventListener("wheel", (e) => { e.preventDefault(); zoomAt(e.clientX, e.clientY, Math.exp(-e.deltaY * 0.0015)); }, { passive: false });
+
+let drag = null; const pointers = new Map(); let pinch = null;
+canvas.addEventListener("pointerdown", (e) => { pointers.set(e.pointerId, { x: e.clientX, y: e.clientY }); drag = { x: e.clientX, y: e.clientY, moved: false, id: e.pointerId }; canvas.setPointerCapture(e.pointerId); });
+canvas.addEventListener("pointermove", (e) => {
+  if (pointers.has(e.pointerId)) pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+  if (pointers.size === 2) {
+    const [a, b] = [...pointers.values()], d = Math.hypot(a.x - b.x, a.y - b.y);
+    if (pinch) zoomAt((a.x + b.x) / 2, (a.y + b.y) / 2, d / pinch); pinch = d; drag = null; return;
+  }
+  if (drag && drag.id === e.pointerId) {
+    const dx = e.clientX - drag.x, dy = e.clientY - drag.y;
+    if (Math.hypot(dx, dy) > 3) drag.moved = true;
+    if (drag.moved) { cam.x = cam.tx = cam.x - dx / cam.s; cam.y = cam.ty = cam.y - dy / cam.s; focus = null; drag.x = e.clientX; drag.y = e.clientY; canvas.classList.add("dragging"); }
+  } else if (e.pointerType === "mouse") hover(e.clientX, e.clientY);
+});
+const endPointer = (e) => {
+  pointers.delete(e.pointerId); if (pointers.size < 2) pinch = null; canvas.classList.remove("dragging");
+  if (drag && drag.id === e.pointerId && !drag.moved) click(e.clientX, e.clientY);
+  drag = null;
+};
+canvas.addEventListener("pointerup", endPointer); canvas.addEventListener("pointercancel", endPointer);
+canvas.addEventListener("pointerleave", () => tip.style.display = "none");
+
+function hitTest(sx, sy) {
+  if (!L) return null;
+  const w = toWorld(sx, sy), v = cfg.view;
+  if (v === "islands" || v === "planets") {
+    let best = null, bd = 1e9;
+    for (const n of ents.nodes.values()) { const d = Math.hypot(n.x - w.x, n.y - w.y); if (d < bd && d < Math.max(n.cell * 1.3, 8 / cam.s)) { bd = d; best = n; } }
+    if (best) return { kind: "node", o: best, x: best.x, y: best.y, size: best.cell, text: `${best.name}: ${best.state}, ${best.cpus_alloc}/${best.cpus_total} cores${best.gpus ? ", " + best.gpus + " GPU" : ""}, load ${best.load == null ? "—" : best.load}. Partitions: ${best.partitions.join(", ")}. ${best.moons.length} job${best.moons.length === 1 ? "" : "s"} here.` };
+    if (v === "islands") for (const j of ents.jobs.values()) { if (j.died || j.sx == null) continue; const d = Math.hypot(j.sx - w.x, j.sy - w.y); if (d < j.size && d < bd) { bd = d; best = j; } }
+    if (!best) { const rad = Math.hypot(w.x, w.y), r = L.rings.find(r => Math.abs(r.rad - rad) < Math.max(r.width, L.ringBand / Math.max(L.rings.length, 1) / 2)); if (r) return { kind: "ring", o: r, text: `Ring for ${r.hours > 1 ? fmtDay(r.t) + " " : ""}${fmtHour(r.t)}–${fmtHour(r.t + r.hours * 3600)}: ${num(r.core_hours)} core-hours (thickness), CPU efficiency ${pct(r.cpu_eff)} (roughness = 1 − efficiency), ${num(r.failed)} failed/OOM/timeout (flecks) of ${num(r.ended)} jobs ended.` }; }
+    if (best) return { kind: "job", o: best, text: `job ${best.id}, ${best.user} (${best.account}), ${best.cpus} cores on ${best.nnodes} node${best.nnodes === 1 ? "" : "s"} for ${fmtDur(best.elapsed_s)}${best.nodelist.length ? ": " + best.nodelist.slice(0, 6).join(", ") + (best.nodelist.length > 6 ? "…" : "") : ""}` };
+  } else if (v === "kennel" || v === "aquarium") {
+    const K = L.kennel, c = K.cell, oy = v === "kennel" ? c * 0.18 : 0; let best = null, bd = 1e9;
+    for (const n of K.nodes) { const d = Math.hypot(n.kx - w.x, n.ky + oy - w.y); if (d < bd && d < c * 0.5) { bd = d; best = n; } }
+    if (!best) return null;
+    const eaters = best.moons.map(m => `${m.job.user} (${Math.round(m.cpus)}c)`).slice(0, 6).join(", ");
+    const food = v === "kennel" ? "kibble" : "pellets", none = v === "kennel" ? " No corgis here." : " No fish here.";
+    return { kind: "node", o: { x: best.kx, y: best.ky + oy }, x: best.kx, y: best.ky + oy, size: c * 0.6, text: `${best.name}: ${best.state}, ${best.cpus_alloc}/${best.cpus_total} ${food} eaten${best.gpus ? ", " + best.gpus + " GPU" : ""}. Partitions: ${best.partitions.join(", ")}.${eaters ? " Eating: " + eaters + (best.moons.length > 6 ? "…" : "") : none}` };
+  } else if (v === "cortex") {
+    let best = null, bd = 1e9;
+    for (const vx of L.cortex.verts) { const d = Math.hypot(vx.o.gx - w.x, vx.o.gy - w.y); if (d < bd && d < Math.max(vx.r * 2, 8 / cam.s)) { bd = d; best = vx; } }
+    if (!best) return null;
+    const o = best.o;
+    if (best.kind === "node") return { kind: "node", o: { x: o.gx, y: o.gy }, x: o.gx, y: o.gy, size: best.r * 6, text: `${o.name}: ${o.state}, ${o.cpus_alloc}/${o.cpus_total} cores, load ${o.load == null ? "—" : o.load}. Partitions: ${o.partitions.join(", ")}. ${o.moons.length} job${o.moons.length === 1 ? "" : "s"} wired in.` };
+    if (best.kind === "job") return { kind: "job", o, text: `job ${o.id}, ${o.user} (${o.account}), ${o.cpus} cores${o.gpus ? ", " + o.gpus + " × " + (o.gpu_type || "GPU") : ""} in ${o.partition} for ${fmtDur(o.elapsed_s)} on ${o.nodelist.slice(0, 6).join(", ")}${o.nodelist.length > 6 ? "…" : ""}` };
+    return { kind: "hub", o, text: `${o.hkind} ${o.name}: ${o.count} running job${o.count === 1 ? "" : "s"} wired to it.` };
+  } else if (v === "waits") {
+    let best = null, bd = 1e9;
+    for (const c of L.waits.cols) for (const d of c.dots) { if (d.sx == null) continue; const dist = Math.hypot(d.sx - w.x, d.sy - w.y); if (dist < Math.max(d.r * 1.5, 6 / cam.s) && dist < bd) { bd = dist; best = d; } }
+    if (best) { const j = best.j, fmtT = (ts) => ts ? new Date(ts * 1000).toLocaleString([], { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" }) : "?"; return { kind: "dot", o: j, text: `job ${j.id}, ${j.user} (${j.account}): ${j.cpus} cores${j.gpus ? ", " + j.gpus + " × " + (j.gpu_type || "GPU") : ""} in ${j.partition}, ${j.pendingNow ? `still waiting after ${fmtDur(j.wait_s)} (now − Submit ${fmtT(j.submit_ts)}${j.reason ? ", reason " + j.reason : ""})` : `waited ${fmtDur(j.wait_s)} (Start ${fmtT(j.start_ts)} − Submit ${fmtT(j.submit_ts)})`}.` }; }
+    const c = L.waits.cols.find(c => Math.abs(c.x - w.x) <= c.w / 2); if (!c || w.y < L.waits.top - 40 || w.y > L.waits.top + L.waits.h + 20) return null;
+    return { kind: "col", o: c, text: `${c.name}: ${num(c.n)} jobs${c.pending ? " (" + num(c.pending) + " still waiting)" : ""}. Of those that started: median wait ${fmtDur(c.median)}, p90 ${fmtDur(c.p90)}, longest ${fmtDur(c.max)}.` };
+  } else if (v === "tide") {
+    const T = L.tide; const c = T.cols.find(c => Math.abs(c.x - w.x) <= c.w / 2); if (!c || w.y > T.y0 + 30 || w.y < T.y0 - T.maxH - 40) return null;
+    return { kind: "col", o: c, text: `${c.hours > 1 ? fmtDay(c.t) + " " : ""}${fmtHour(c.t)}–${fmtHour(c.t + c.hours * 3600)}: ${num(c.core_hours)} core-hours (Σ Elapsed × AllocCPUS overlapping this hour ÷ 3600), ${num(c.ended)} jobs ended here, ${num(c.failed)} failed/OOM/timeout. CPU efficiency ${pct(c.cpu_eff)} = mean of TotalCPU ÷ (Elapsed × AllocCPUS) over those ${num(c.ended)} jobs.` };
+  } else if (v === "accounts") {
+    const b = L.bubbles.find(b => Math.hypot(b.px - w.x, b.py - w.y) <= b.pr); if (!b) return null;
+    return { kind: "acct", o: b, x: b.px, y: b.py, size: b.pr, text: `${b.name}: ${num(b.cores)} cores in ${b.jobs.length} job${b.jobs.length === 1 ? "" : "s"} by ${[...b.users].slice(0, 5).join(", ")}${b.users.size > 5 ? "…" : ""}${b.pending ? "; " + num(b.pending) + " cores waiting" : ""}.` };
+  } else if (v === "queue") {
+    let best = null, bd = 1e9;
+    for (const d of L.queue.drops) { if (d.sx == null) continue; const dist = Math.hypot(d.sx - w.x, d.sy - w.y); if (dist < Math.max(d.r, 5 / cam.s) && dist < bd) { bd = dist; best = d; } }
+    if (!best) return null;
+    return { kind: "drop", o: best, text: `job ${best.id}, ${best.user} (${best.account}): ${best.cpus} cores${(best.count || 1) > 1 ? " × " + best.count + " array tasks" : ""} in ${best.partition}, waiting ${fmtDur(best.wait_s)}${best.reason ? " (" + best.reason + ")" : ""}.` };
+  }
+  return null;
+}
+const tip = document.getElementById("tip");
+function hover(sx, sy) {
+  const h = hitTest(sx, sy);
+  if (!h) { tip.style.display = "none"; return; }
+  tip.style.display = "block"; tip.style.left = Math.min(sx + 14, W - 340) + "px"; tip.style.top = (sy + 14) + "px"; tip.textContent = h.text;
+}
+function click(sx, sy) {
+  const h = hitTest(sx, sy);
+  if (h && (h.kind === "node" || h.kind === "acct")) visit(h.o, h.x, h.y, h.size);
+}
+
+// ------------------------------------------------------------ demo data (used only when no server answers)
+function mulberry(a) { return () => { a |= 0; a = a + 0x6D2B79F5 | 0; let t = Math.imul(a ^ a >>> 15, 1 | a); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; }; }
+function mockSnapshot() {
+  const now = Math.floor(Date.now() / 1000), epoch = Math.floor(Date.now() / 30000);
+  const parts = [["compute", 96, 64, 256000, 0], ["gpu", 16, 32, 512000, 4], ["bigmem", 8, 128, 2000000, 0], ["debug", 4, 32, 256000, 0]];
+  const nodes = [], byPart = {};
+  for (const [p, count, cpus, mem, gpus] of parts) for (let i = 0; i < count; i++) {
+    const name = p[0] + String(i).padStart(3, "0"), stable = mulberry(hash(name)), churn = mulberry(hash(name) + epoch);
+    let r = stable(); if (churn() < 0.08) r = churn();
+    let state, alloc;
+    if (r < 0.04) [state, alloc] = ["down", 0]; else if (r < 0.08) [state, alloc] = ["drain", 0];
+    else if (r < 0.55) [state, alloc] = ["allocated", cpus]; else if (r < 0.85) [state, alloc] = ["mixed", 1 + Math.floor(stable() * (cpus - 1))];
+    else [state, alloc] = ["idle", 0];
+    const partitions = [p].concat(p === "compute" && i < 8 ? ["debug"] : []);
+    nodes.push({ name, partitions, state, cpus_total: cpus, cpus_alloc: alloc, load: +(alloc * (0.3 + churn() * 0.8)).toFixed(2), mem_mb: mem, gpus });
+    if (state === "allocated" || state === "mixed") for (const q of partitions) (byPart[q] = byPart[q] || []).push(name);
+  }
+  const users = [["alice", "astro"], ["bo", "genomics"], ["carla", "climate"], ["dev", "materials"], ["eve", "genomics"], ["fay", "ml-lab"], ["gus", "astro"], ["hal", "chem"], ["ines", "climate"], ["jun", "ml-lab"]];
+  const partOf = (u) => u < 0.7 ? "compute" : u < 0.85 ? "gpu" : u < 0.95 ? "bigmem" : "debug";
+  const jobs_running = [];
+  for (let i = 0; i < 170; i++) {
+    const jr = mulberry(1000 + i); if (mulberry(1000 + i + epoch)() < 0.10) continue;
+    const [user, account] = users[Math.floor(jr() * users.length)], partition = partOf(jr());
+    const cpus = [1, 2, 4, 8, 16, 32, 64, 128, 256][Math.floor(jr() * 9)], el = 60 + Math.floor(jr() * 36 * 3600);
+    const pool = byPart[partition] || nodes.map(n => n.name), nn = Math.max(1, Math.floor(cpus / 64)), nodelist = [];
+    for (let k = 0; k < nn && pool.length; k++) nodelist.push(pool[Math.floor(jr() * pool.length)]);
+    jobs_running.push({ id: String(900000 + i), partition, user, account, cpus, nodes: nodelist.length, gpus: partition === "gpu" ? 4 : 0, gpu_type: partition === "gpu" ? (i % 3 ? "a100" : "h100") : null, start_ts: now - el, elapsed_s: el, nodelist: [...new Set(nodelist)] });
+  }
+  const jobs_pending = [];
+  for (let i = 0; i < 260; i++) {
+    const jr = mulberry(3000 + i); if (mulberry(3000 + i + epoch)() < 0.15) continue;
+    const [user, account] = users[Math.floor(jr() * users.length)], w = Math.floor(-Math.log(1 - jr() * 0.999) * 5400), arr = jr() < 0.12;
+    const count = arr ? 10 + Math.floor(jr() * 90) : 1;
+    const pp = partOf(jr());
+    jobs_pending.push({ id: String(950000 + i) + (arr ? "_[0-" + (count - 1) + "]" : ""), partition: pp, user, account, cpus: [1, 2, 4, 8, 16, 64, 128][Math.floor(jr() * 7)], nodes: 1, gpus: pp === "gpu" ? 2 : 0, gpu_type: pp === "gpu" ? (jr() < 0.6 ? "a100" : "h100") : null, submit_ts: now - w, wait_s: w, reason: jr() < 0.7 ? "Priority" : jr() < 0.9 ? "Resources" : "QOSMaxCpuPerUserLimit", count });
+  }
+  const rnd = mulberry(epoch), history = [], recent = [];
+  for (let i = 0; i < 24; i++) history.push({ t: now - (24 - i) * 3600, core_hours: 1500 + 3500 * (0.5 + 0.5 * Math.sin(i / 24 * 6.28)) + rnd() * 1200, ended: 30 + Math.floor(rnd() * 30), failed: Math.floor(rnd() * 9), cpu_eff: 0.45 + rnd() * 0.5 });
+  const failed = history.reduce((s, b) => s + b.failed, 0);
+  for (let i = 0; i < 3; i++) recent.push({ id: "f" + epoch + i, state: "FAILED", partition: rnd() < 0.5 ? "compute" : "gpu", end_ts: now - Math.floor(rnd() * 500) });
+  for (let i = 0; i < 700; i++) {   // finished jobs with real queue waits
+    const jr = mulberry(7000 + i), [user, account] = users[Math.floor(jr() * users.length)], partition = partOf(jr());
+    const cpus = [1, 2, 4, 8, 16, 32, 64, 128][Math.floor(jr() * 8)], gpus = partition === "gpu" ? [1, 2, 4][Math.floor(jr() * 3)] : 0;
+    const gpu_type = gpus ? (jr() < 0.6 ? "a100" : "h100") : null, scale = 600 + cpus * 90 + (gpus ? 5000 + (gpu_type === "h100" ? 9000 : 0) : 0) + (partition === "bigmem" ? 3000 : 0);
+    const wait_s = Math.floor(-Math.log(1 - jr() * 0.999) * scale), end_ts = now - Math.floor(jr() * 24 * 3600), el = 300 + Math.floor(jr() * 6 * 3600);
+    const eff = Math.min(1, 0.05 + jr() * 1.1), reqmem_mb = cpus * 4000, maxrss_mb = Math.round(reqmem_mb * jr() * 0.9);
+    recent.push({ id: String(700000 + i), user, account, partition, state: jr() < 0.85 ? "COMPLETED" : "FAILED", cpus, gpus, gpu_type, elapsed_s: el, start_ts: end_ts - el, end_ts, submit_ts: end_ts - el - wait_s, wait_s,
+      totalcpu_s: Math.round(el * cpus * eff), cpu_eff: +eff.toFixed(3), reqmem_mb, maxrss_mb, mem_eff: +(maxrss_mb / reqmem_mb).toFixed(3), core_hours: +(el * cpus / 3600).toFixed(2) });
+  }
+  const accounts = {}; for (const j of jobs_running) accounts[j.account] = (accounts[j.account] || 0) + j.cpus;
+  const cpus_total = nodes.reduce((s, n) => s + n.cpus_total, 0), cpus_alloc = nodes.reduce((s, n) => s + n.cpus_alloc, 0);
+  const nodes_by_state = {}; for (const n of nodes) nodes_by_state[n.state] = (nodes_by_state[n.state] || 0) + 1;
+  const partitions = {}; for (const n of nodes) for (const p of n.partitions) { const q = partitions[p] = partitions[p] || { name: p, nodes: 0, cpus_total: 0, cpus_alloc: 0 }; q.nodes++; q.cpus_total += n.cpus_total; q.cpus_alloc += n.cpus_alloc; }
+  const waits = jobs_pending.map(p => p.wait_s).sort((a, b) => a - b), pending = jobs_pending.reduce((s, p) => s + p.count, 0);
+  return {
+    generated_at: now, cluster: "demo-cluster", scope: "cluster", window_hours: 24, mock: true,
+    summary: { cpus_total, cpus_alloc, utilization: cpus_alloc / cpus_total, nodes_by_state, running: jobs_running.length, pending, pending_cpus: jobs_pending.reduce((s, p) => s + p.cpus * p.count, 0), median_wait_s: waits[waits.length >> 1] || null,
+      users_active: new Set(jobs_running.map(j => j.user)).size, core_hours_window: history.reduce((s, b) => s + b.core_hours, 0), jobs_finished: history.reduce((s, b) => s + b.ended, 0), jobs_failed: failed, mean_cpu_eff: 0.68, mean_mem_eff: 0.31,
+      top_accounts: Object.entries(accounts).map(([account, cpus]) => ({ account, cpus })).sort((a, b) => b.cpus - a.cpus), partitions: Object.values(partitions) },
+    nodes, jobs_running, jobs_pending, recent, history,
+  };
+}
+
+// ------------------------------------------------------------ go
+applyTheme(); resize(); load();
+setInterval(load, REFRESH_MS);
+})();
+</script>
+</body>
+</html>

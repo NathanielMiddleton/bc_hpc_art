@@ -1,0 +1,5 @@
+# Export the module function if it exists so script.sh can use it
+[[ $(type -t module) == "function" ]] && export -f module
+
+# Pick a free port on this node; OnDemand writes host/port into connection.yml
+export port=$(find_port ${host})

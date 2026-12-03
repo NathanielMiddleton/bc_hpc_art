@@ -1,0 +1,8 @@
+echo "Waiting for HPC Art to listen on ${host}:${port}..."
+if wait_until_port_used "${host}:${port}" 60; then
+  echo "HPC Art is up."
+else
+  echo "Timed out waiting for the server. Check output.log for Python errors."
+  clean_up 1
+fi
+sleep 2
